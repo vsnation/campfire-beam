@@ -1,7 +1,7 @@
 // Show owner key, end to end: the installed Google Chrome (headless), the dev
 // server, BEAM mainnet (the wallet connects; nothing is synced for the key and
 // nothing is spent), the real wasm engine with patch 0106, and BEAM's native
-// 7.5.14493 CLI and beam-node (see walletdb.mjs).
+// 7.5.14548 CLI and beam-node (see walletdb.mjs).
 //
 //   npm run e2e:owner-key     (stages the engine, then builds its own release in a temp dir)
 //

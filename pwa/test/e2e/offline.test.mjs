@@ -18,7 +18,7 @@
 //    404 for everything, a 200 HTML parking page for everything:
 //    cold start -> unlock -> Synced on mainnet (is_in_sync; height = the
 //    explorer's, taken by this test) -> export wallet.db (opened by BEAM's
-//    native 7.5.14493 core, same addresses) -> delete -> import that file ->
+//    native 7.5.14548 core, same addresses) -> delete -> import that file ->
 //    Synced -> delete -> create a new wallet -> Synced. Zero requests reached
 //    the address except loader probes. For 404 / 5xx / parking: the browser's
 //    update of the loader fails and the installed loader and its copy stay.
@@ -318,7 +318,7 @@ async function exportWallet(name, { screenshot = false } = {}) {
     fileName = got.name;
   }
   assert.match(fileName, /^beam-campfire-wallet-\d{4}-\d\d-\d\d\.db$/);
-  // The exported file opens in BEAM's native 7.5.14493 core with the Beam PWA password,
+  // The exported file opens in BEAM's native 7.5.14548 core with the Beam PWA password,
   // and it is this wallet: every address the app has is in it.
   const appAddrs = await page.evaluate(() => window.__campfire.addresses());
   const cli = openWithCli(dest, PASSWORD, join(tmp, 'cli'));

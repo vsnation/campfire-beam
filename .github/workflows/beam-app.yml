@@ -388,6 +388,7 @@ jobs:
             APK="build/app/outputs/flutter-apk/app-$abi-release.apk"
             pin=$(grep -A1 "'$key':" lib/wallets/beam/host/beam_core_location.dart | grep -o '[0-9a-f]\{64\}' | sed -n 1p)
             [[ "$(unzip -p "$APK" "lib/$abi/libbeam_core.so" | sha256sum | cut -d' ' -f1)" == "$pin" ]] || { echo "$APK: core is not the pin"; exit 1; }
+            [[ "$IN_BUILD" =~ ^[0-9]+$ ]] || { echo "build_number must be digits"; exit 1; }
             "$BT/aapt2" dump badging "$APK" | sed -n 1p | grep -q "versionCode='$((offset + IN_BUILD))' versionName='$IN_VERSION'" || { echo "$APK: wrong version"; exit 1; }
             got=$("$BT/apksigner" verify --print-certs "$APK" | sed -n 's/^Signer #1 certificate SHA-256 digest: //p')
             [[ "$got" == "$CERT" ]] || { echo "$APK is signed by $got, not the release key"; exit 1; }
