@@ -497,6 +497,7 @@
       "screens/backup.js",
       "screens/chat_backup_ui.js",
       "screens/chat_groups_ui.js",
+      "screens/chat_rich_ui.js",
       "screens/consent.js",
       "screens/contacts.js",
       "screens/dapps.js",
@@ -652,7 +653,7 @@
       "lib/bans.js"
     ]
   },
-  "Claiming name payments is not possible in this version. They are safe in the BEAM vault.": {
+  "Claiming name payments is not possible in this version. They stay in the BEAM vault.": {
     "where": [
       "lib/bans.js"
     ]
@@ -793,7 +794,7 @@
       "fee"
     ]
   },
-  "This version of Beam PWA can't claim name payments yet. They stay safe and waiting for you.": {
+  "This version of Beam PWA can't claim name payments yet. They stay in the vault, waiting for you.": {
     "where": [
       "lib/bans_inbox.js",
       "screens/names_claim.js"
@@ -2302,6 +2303,7 @@
   "This person no longer has a name, so messages cannot reach them.": {
     "where": [
       "lib/chat.js",
+      "screens/chat_groups_ui.js",
       "screens/messages.js"
     ]
   },
@@ -2316,17 +2318,7 @@
       "lib/chat.js"
     ]
   },
-  "This message is too long.": {
-    "where": [
-      "lib/chat.js"
-    ]
-  },
   "You are not in this group.": {
-    "where": [
-      "lib/chat.js"
-    ]
-  },
-  "This message did not reach everyone in the group. Try again.": {
     "where": [
       "lib/chat.js"
     ]
@@ -2337,12 +2329,60 @@
       "screens/messages.js"
     ]
   },
+  "This file is too big to send (1 MB at most).": {
+    "where": [
+      "lib/chat.js"
+    ]
+  },
+  "This file is too big to send to this many people. Send a smaller one.": {
+    "where": [
+      "lib/chat.js"
+    ]
+  },
+  "This message is too long.": {
+    "where": [
+      "lib/chat.js"
+    ]
+  },
+  "This message did not reach everyone in the group. Try again.": {
+    "where": [
+      "lib/chat.js"
+    ]
+  },
   "This message was not sent. Try again.": {
     "where": [
       "lib/chat.js"
     ]
   },
+  "Something went wrong.": {
+    "where": [
+      "lib/chat.js",
+      "screens/chat_backup_ui.js"
+    ]
+  },
   "The wallet answered something unreadable.": {
+    "where": [
+      "lib/chat.js"
+    ]
+  },
+  "Photo": {
+    "where": [
+      "lib/chat.js",
+      "screens/chat_rich_ui.js"
+    ]
+  },
+  "Voice message": {
+    "where": [
+      "lib/chat.js",
+      "screens/chat_rich_ui.js"
+    ]
+  },
+  "Tokens sent": {
+    "where": [
+      "lib/chat.js"
+    ]
+  },
+  "BEAM sent": {
     "where": [
       "lib/chat.js"
     ]
@@ -3816,7 +3856,7 @@
       "lib/engine.js"
     ]
   },
-  "The wallet engine stopped working in this page. Reload the page; your wallet is safe.": {
+  "The wallet engine stopped working in this page. Reload the page; nothing in your wallet changed.": {
     "where": [
       "lib/engine.js"
     ]
@@ -7061,7 +7101,7 @@
       "hours"
     ]
   },
-  "Safe to post publicly: payments arrive even while your wallet is closed. The sender pays {fee}.": {
+  "You can post it publicly: payments arrive even while your wallet is closed. The sender pays {fee}.": {
     "where": [
       "lib/receive_types.js"
     ],
@@ -7332,12 +7372,12 @@
       "lib/sync.js"
     ]
   },
-  "Your internet works, but BEAM's public nodes aren't letting this browser in right now. Your coins are safe on the blockchain. The app keeps trying by itself. Sending is paused until a node answers.": {
+  "Your internet works, but BEAM's public nodes aren't letting this browser in right now. Your coins stay on the blockchain. The app keeps trying by itself. Sending is paused until a node answers.": {
     "where": [
       "lib/sync.js"
     ]
   },
-  "BEAM's public nodes aren't letting this browser in right now. If other websites open, the problem is on BEAM's side and your coins are safe on the blockchain. The app keeps trying by itself. Sending is paused until a node answers.": {
+  "BEAM's public nodes aren't letting this browser in right now. If other websites open, the problem is on BEAM's side; your coins stay on the blockchain. The app keeps trying by itself. Sending is paused until a node answers.": {
     "where": [
       "lib/sync.js"
     ]
@@ -7567,6 +7607,7 @@
     "where": [
       "lib/ui.js",
       "screens/buy_order.js",
+      "screens/chat_rich_ui.js",
       "screens/near_intents_deposit.js",
       "screens/scan_go.js"
     ]
@@ -9320,6 +9361,7 @@
       "screens/activity.js",
       "screens/buy_beam.js",
       "screens/chat_groups_ui.js",
+      "screens/chat_rich_ui.js",
       "screens/coins.js",
       "screens/coins_ui.js",
       "screens/dapps.js",
@@ -10196,7 +10238,7 @@
       "screens/airdrop_batches.js"
     ]
   },
-  "Your batches could not be read: {reason} Your saved codes are safe on this device.": {
+  "Your batches could not be read: {reason} Your saved codes are still on this device.": {
     "where": [
       "screens/airdrop_batches.js"
     ],
@@ -10381,12 +10423,12 @@
       "screens/airdrop_codes.js"
     ]
   },
-  "Your funds are safe: take this batch back in My batches to get them back, and make new codes.": {
+  "Nothing is lost: take this batch back in My batches to get the funds back, and make new codes.": {
     "where": [
       "screens/airdrop_codes.js"
     ]
   },
-  "Your funds are safe: nothing was locked. Make new codes.": {
+  "Nothing was locked, so nothing is lost. Make new codes.": {
     "where": [
       "screens/airdrop_codes.js"
     ]
@@ -12366,7 +12408,7 @@
       "screens/bridge_words.js"
     ]
   },
-  "Ethereum costs more right now than the bridge fee you paid. The bridge retries about every 30 minutes and pays as soon as gas comes down to it. Your coins are safe; nothing needs doing.": {
+  "Ethereum costs more right now than the bridge fee you paid. The bridge retries about every 30 minutes and pays as soon as gas comes down to it. Nothing is lost, and nothing needs doing.": {
     "where": [
       "screens/bridge_words.js"
     ]
@@ -13592,11 +13634,6 @@
       "screens/chat_backup_ui.js"
     ]
   },
-  "Something went wrong.": {
-    "where": [
-      "screens/chat_backup_ui.js"
-    ]
-  },
   "The chats file could not be made: {reason} Nothing was saved.": {
     "where": [
       "screens/chat_backup_ui.js"
@@ -13897,12 +13934,14 @@
   "Message": {
     "where": [
       "screens/chat_groups_ui.js",
+      "screens/chat_rich_ui.js",
       "screens/messages.js"
     ]
   },
   "Send": {
     "where": [
       "screens/chat_groups_ui.js",
+      "screens/chat_rich_ui.js",
       "screens/eth_home.js",
       "screens/eth_send.js",
       "screens/home.js",
@@ -13941,6 +13980,24 @@
     ]
   },
   "Not sent to everyone. Try again": {
+    "where": [
+      "screens/chat_groups_ui.js"
+    ]
+  },
+  "In a group, name who gets it (/tip @username amount asset-id), or reply to their message.": {
+    "where": [
+      "screens/chat_groups_ui.js"
+    ]
+  },
+  "{name} is not in this group.": {
+    "where": [
+      "screens/chat_groups_ui.js"
+    ],
+    "placeholders": [
+      "name"
+    ]
+  },
+  "They are not in this group any more.": {
     "where": [
       "screens/chat_groups_ui.js"
     ]
@@ -14157,6 +14214,215 @@
       "screens/chat_groups_ui.js"
     ]
   },
+  "You": {
+    "where": [
+      "screens/chat_rich_ui.js",
+      "screens/check_proof.js",
+      "screens/messages.js"
+    ]
+  },
+  "A message that is not here": {
+    "where": [
+      "screens/chat_rich_ui.js"
+    ]
+  },
+  "Sent from your wallet": {
+    "where": [
+      "screens/chat_rich_ui.js"
+    ]
+  },
+  "Check Activity: it arrives there": {
+    "where": [
+      "screens/chat_rich_ui.js"
+    ]
+  },
+  "This file arrived damaged and is not shown.": {
+    "where": [
+      "screens/chat_rich_ui.js"
+    ]
+  },
+  "Arriving… {got} of {n}": {
+    "where": [
+      "screens/chat_rich_ui.js"
+    ],
+    "placeholders": [
+      "got",
+      "n"
+    ]
+  },
+  "Tap to save": {
+    "where": [
+      "screens/chat_rich_ui.js"
+    ]
+  },
+  "Save": {
+    "where": [
+      "screens/chat_rich_ui.js"
+    ]
+  },
+  "Choose any": {
+    "where": [
+      "screens/chat_rich_ui.js"
+    ]
+  },
+  "Choose one": {
+    "where": [
+      "screens/chat_rich_ui.js"
+    ]
+  },
+  "Votes: {n}": {
+    "where": [
+      "screens/chat_rich_ui.js"
+    ],
+    "placeholders": [
+      "n"
+    ]
+  },
+  "Reply": {
+    "where": [
+      "screens/chat_rich_ui.js"
+    ]
+  },
+  "Copy text": {
+    "where": [
+      "screens/chat_rich_ui.js"
+    ]
+  },
+  "Delete for me": {
+    "where": [
+      "screens/chat_rich_ui.js"
+    ]
+  },
+  "Only from this device.": {
+    "where": [
+      "screens/chat_rich_ui.js"
+    ]
+  },
+  "This photo could not be made small enough to send.": {
+    "where": [
+      "screens/chat_rich_ui.js"
+    ]
+  },
+  "This file is too big to send here ({max} at most, even compressed).": {
+    "where": [
+      "screens/chat_rich_ui.js"
+    ],
+    "placeholders": [
+      "max"
+    ]
+  },
+  "This file could not be read.": {
+    "where": [
+      "screens/chat_rich_ui.js"
+    ]
+  },
+  "Attach": {
+    "where": [
+      "screens/chat_rich_ui.js"
+    ]
+  },
+  "Made smaller before it goes; where it was taken is removed.": {
+    "where": [
+      "screens/chat_rich_ui.js"
+    ]
+  },
+  "File": {
+    "where": [
+      "screens/chat_rich_ui.js"
+    ]
+  },
+  "Compressed when that helps.": {
+    "where": [
+      "screens/chat_rich_ui.js"
+    ]
+  },
+  "Poll": {
+    "where": [
+      "screens/chat_rich_ui.js"
+    ]
+  },
+  "Send BEAM": {
+    "where": [
+      "screens/chat_rich_ui.js"
+    ]
+  },
+  "To @{name}, shown in this chat.": {
+    "where": [
+      "screens/chat_rich_ui.js"
+    ],
+    "placeholders": [
+      "name"
+    ]
+  },
+  "Question": {
+    "where": [
+      "screens/chat_rich_ui.js"
+    ]
+  },
+  "Option {n}": {
+    "where": [
+      "screens/chat_rich_ui.js"
+    ],
+    "placeholders": [
+      "n"
+    ]
+  },
+  "New poll": {
+    "where": [
+      "screens/chat_rich_ui.js"
+    ]
+  },
+  "Add an option": {
+    "where": [
+      "screens/chat_rich_ui.js"
+    ]
+  },
+  "People may choose more than one": {
+    "where": [
+      "screens/chat_rich_ui.js"
+    ]
+  },
+  "Send poll": {
+    "where": [
+      "screens/chat_rich_ui.js"
+    ]
+  },
+  "The microphone could not be used. Allow it for this site in the browser settings.": {
+    "where": [
+      "screens/chat_rich_ui.js"
+    ]
+  },
+  "Files up to {max} can be sent here.": {
+    "where": [
+      "screens/chat_rich_ui.js"
+    ],
+    "placeholders": [
+      "max"
+    ]
+  },
+  "Open this link?": {
+    "where": [
+      "screens/chat_rich_ui.js"
+    ]
+  },
+  "It opens in your browser, and that site sees your IP address. Open it only if you trust who sent it.": {
+    "where": [
+      "screens/chat_rich_ui.js"
+    ]
+  },
+  "Open {site}": {
+    "where": [
+      "screens/chat_rich_ui.js"
+    ],
+    "placeholders": [
+      "site"
+    ]
+  },
+  "That message is not here any more.": {
+    "where": [
+      "screens/chat_rich_ui.js"
+    ]
+  },
   "Payment proof": {
     "where": [
       "screens/check_proof.js",
@@ -14178,12 +14444,6 @@
   "Paid by": {
     "where": [
       "screens/check_proof.js"
-    ]
-  },
-  "You": {
-    "where": [
-      "screens/check_proof.js",
-      "screens/messages.js"
     ]
   },
   "Paid to": {
@@ -18582,7 +18842,7 @@
       "server"
     ]
   },
-  "Your coins are safe on Ethereum; only this view is out of date.": {
+  "Your coins are still on Ethereum; only this view is out of date.": {
     "where": [
       "screens/eth_ui.js"
     ]
@@ -19421,7 +19681,7 @@
       "pool"
     ]
   },
-  "{free} of {all} places free": {
+  "{free} of {all} places left": {
     "where": [
       "screens/fuddle.js"
     ],
@@ -19716,7 +19976,7 @@
       "screens/fuddle.js"
     ]
   },
-  "Places free": {
+  "Places left": {
     "where": [
       "screens/fuddle.js"
     ]
@@ -20799,9 +21059,10 @@
       "screens/messages.js"
     ]
   },
-  "{name} is free": {
+  "{name} is available": {
     "where": [
-      "screens/messages.js"
+      "screens/messages.js",
+      "screens/names.js"
     ],
     "placeholders": [
       "name"
@@ -21015,6 +21276,14 @@
   "Not sent. Try again": {
     "where": [
       "screens/messages.js"
+    ]
+  },
+  "In this chat a tip goes to {name}: write /tip and the amount.": {
+    "where": [
+      "screens/messages.js"
+    ],
+    "placeholders": [
+      "name"
     ]
   },
   "You blocked {name}.": {
@@ -22028,7 +22297,7 @@
       "screens/name_key.js"
     ]
   },
-  "Sharing it is safe: it cannot move money. Anyone who has it can see which names belong to this wallet.": {
+  "Sharing it cannot move money. Anyone who has it can see which names belong to this wallet.": {
     "where": [
       "screens/name_key.js"
     ]
@@ -22532,14 +22801,6 @@
       "date"
     ]
   },
-  "{name} is available": {
-    "where": [
-      "screens/names.js"
-    ],
-    "placeholders": [
-      "name"
-    ]
-  },
   "Its last owner let it expire, so anyone can register it now.": {
     "where": [
       "screens/names.js"
@@ -22643,7 +22904,7 @@
       "screens/names.js"
     ]
   },
-  "They are safe in the BEAM vault. Money from a name you sold can be claimed now.": {
+  "They stay in the BEAM vault. Money from a name you sold can be claimed now.": {
     "where": [
       "screens/names.js"
     ]
@@ -23570,7 +23831,7 @@
       "screens/node.js"
     ]
   },
-  "Your coins are safe on the blockchain, and the wallet keeps trying by itself. If you run a BEAM node, you can {own}.": {
+  "Your coins stay on the blockchain, and the wallet keeps trying by itself. If you run a BEAM node, you can {own}.": {
     "where": [
       "screens/node.js"
     ],
@@ -23853,7 +24114,7 @@
       "screens/one_tab.js"
     ]
   },
-  "That didn't work: {reason}. Try again; your wallet is safe.": {
+  "That didn't work: {reason}. Try again; nothing in your wallet changed.": {
     "where": [
       "screens/one_tab.js"
     ],
@@ -25008,7 +25269,7 @@
       "warning"
     ]
   },
-  "Your funds are safe": {
+  "Nothing is lost": {
     "where": [
       "screens/problem.js"
     ]
@@ -25043,7 +25304,7 @@
       "screens/problem.js"
     ]
   },
-  "The wallet engine in this page stopped working. Your wallet and your coins are safe.": {
+  "The wallet engine in this page stopped working. Nothing happened to your wallet or your coins.": {
     "where": [
       "screens/problem.js"
     ]
@@ -25536,7 +25797,7 @@
       "screens/send.js"
     ]
   },
-  "Anonymous name payment: the amount is visible on the blockchain, the recipient is not. They claim it from their wallet.": {
+  "Name payment with a hidden recipient: the amount is visible on the blockchain, the recipient is not. They claim it from their wallet.": {
     "where": [
       "screens/send.js"
     ]

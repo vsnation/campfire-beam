@@ -1,0 +1,521 @@
+// What a chat message can carry beyond text, on screen: replies, photos, files, voice, polls, reactions and BEAM
+// sent in a chat. Used by both the chat with one person (messages.js chatThread) and a group (chat_groups_ui.js).
+//
+// A photo or voice message is shown only when every piece arrived and the whole matches its header, and only for
+// the image and audio formats recognised by their bytes (lib/chat_content.js sniff); any other file is a card to
+// save, never opened by the wallet. A photo is shown from a blob: URL of the checked bytes.
+import { h, put } from '../lib/dom.js';
+import { icon } from '../lib/icons.js';
+import { notice, openSheet, toast, primary, textButton, copyText } from '../lib/ui.js';
+import { formatAmount } from '../lib/amount.js';
+import { wallet } from '../lib/wallet.js';
+import { displayText } from '../lib/chat_proto.js';
+import { IMAGE_MIMES, AUDIO_MIMES, POLL_OPTIONS_MAX, POLL_OPTION_MAX, POLL_TEXT_MAX } from '../lib/chat_content.js';
+import { fitPhoto, packFile, recordVoice, PHOTO_TARGET, VOICE_MAX_SECONDS } from '../lib/chat_media.js';
+import { deliverExport } from '../lib/export.js';
+import { formatFileSize } from '../lib/wallet_file.js';
+import { t } from '../lib/i18n.js';
+
+export const QUICK_REACTIONS = ['👍', '❤️', '😂', '😮', '😢', '🙏'];
+
+const urls = new Map(); // conv + file id -> blob: URL, kept while this wallet is open
+
+/** Lock or switching wallets: every decoded photo and voice message leaves memory (several wallets share a device). */
+export function forgetMedia() {
+  for (const u of urls.values()) if (u.href) URL.revokeObjectURL(u.href);
+  urls.clear();
+}
+
+/** A short line quoting the message replied to (or "a message that is not here"). */
+function quote(m, msgs, nameOf) {
+  const q = msgs.find((x) => x.id === m.re);
+  const who = q ? (q.dir === 'out' ? t('You') : nameOf(q.from) || '') : '';
+  const what = q ? displayText(q.body || (q.file ? `📎 ${q.file.name}` : q.poll ? `📊 ${q.poll.q}` : '')).slice(0, 90) : t('A message that is not here');
+  return h('div', { class: 'quote', 'data-testid': 'chat-quote', 'data-re': m.re, role: 'button', tabindex: '0' }, who ? h('strong', { text: who }) : null, h('span', { text: what }));
+}
+
+/** The attachment part of a bubble: photo, voice, file card, poll or BEAM sent. */
+function attachment(chat, conv, m, refresh) {
+  if (m.tip) {
+    // The wallet's own name for the asset, and always its id: a token's ticker can be anyone's.
+    const aid = m.tip.aid || 0;
+    const amount = aid ? `${formatAmount(BigInt(m.tip.amount))} ${wallet.label(aid).unit} · #${aid}` : `${formatAmount(BigInt(m.tip.amount))} BEAM`; // i18n-ignore: an amount, the asset's unit and id
+    return h('div', { class: 'tip', 'data-testid': 'chat-tip' }, icon(m.dir === 'out' ? 'send' : 'receive'), h('strong', { text: amount }), h('span', { class: 's', text: m.dir === 'out' ? t('Sent from your wallet') : t('Check Activity: it arrives there') }));
+  }
+  if (m.poll) return pollView(chat, conv, m, refresh);
+  if (!m.file) return null;
+  const f = m.file;
+  if (m.bad) return h('div', { class: 'file-card bad', 'data-testid': 'chat-file-bad' }, icon('alert'), h('span', { text: t('This file arrived damaged and is not shown.') }));
+  if (!m.done) {
+    return h('div', { class: 'file-card', 'data-testid': 'chat-file-wait' }, h('div', { class: 'spinner small' }), h('span', { text: t('Arriving… {got} of {n}', { got: m.got || 0, n: f.n }) }));
+  }
+  const holder = h('div', { class: 'media', 'data-testid': 'chat-media' });
+  const key = `${conv}:${f.f}`;
+  (async () => {
+    let url = urls.get(key);
+    let mime = url ? url.mime : null;
+    if (!url) {
+      const got = await chat.fileOf(conv, m).catch(() => null);
+      if (!got) return put(holder, h('span', { class: 'small', text: t('This file arrived damaged and is not shown.') }));
+      mime = got.mime;
+      url = { href: mime ? URL.createObjectURL(new Blob([got.bytes], { type: mime })) : null, mime, bytes: got.bytes };
+      urls.set(key, url);
+    }
+    if (mime && IMAGE_MIMES.includes(mime)) {
+      const img = h('img', { src: url.href, alt: t('Photo'), loading: 'lazy', 'data-testid': 'chat-photo', ...(f.w ? { width: String(f.w), height: String(f.h) } : {}) });
+      img.onclick = () => {
+        photoSheet(url.href, f);
+      };
+      put(holder, img);
+    } else if (mime && AUDIO_MIMES.includes(mime)) {
+      put(holder, h('audio', { controls: '', preload: 'metadata', src: url.href, 'data-testid': 'chat-voice' }));
+    } else {
+      put(
+        holder,
+        h(
+          'button',
+          { class: 'file-card', type: 'button', 'data-testid': 'chat-file', onclick: () => deliverExport(new File([url.bytes], f.name, { type: 'application/octet-stream' }), { title: f.name }) },
+          icon('file'),
+          h('span', { class: 'main' }, h('div', { class: 't', text: f.name }), h('div', { class: 's', text: `${formatFileSize(url.bytes.length)} · ${t('Tap to save')}` })),
+          icon('download'),
+        ),
+      );
+    }
+  })();
+  return holder;
+}
+
+function photoSheet(href, f) {
+  openSheet((close) => [h('img', { class: 'photo-full', src: href, alt: t('Photo') }), h('div', { class: 'sheet-actions' }, textButton(t('Save'), async () => {
+    const b = await (await fetch(href)).blob();
+    await deliverExport(new File([b], f.name, { type: b.type }), { title: f.name });
+  }), textButton(t('Close'), close))], { label: t('Photo') });
+}
+
+function pollView(chat, conv, m, refresh) {
+  const votes = m.votes || {};
+  const counts = m.poll.opts.map((_, i) => Object.values(votes).filter((v) => v.includes(i)).length);
+  const voters = Object.keys(votes).filter((k) => votes[k].length).length;
+  const mine = new Set(votes.me || []);
+  const choose = async (i) => {
+    const next = m.poll.multi ? (mine.has(i) ? [...mine].filter((x) => x !== i) : [...mine, i]) : mine.has(i) ? [] : [i];
+    try {
+      await chat.vote(conv, m.id, next);
+    } catch (e) {
+      toast(e.message);
+    }
+    refresh();
+  };
+  return h(
+    'div',
+    { class: 'poll', 'data-testid': 'chat-poll' },
+    h('strong', { class: 'q', text: displayText(m.poll.q) }),
+    h('span', { class: 's', text: m.poll.multi ? t('Choose any') : t('Choose one') }),
+    ...m.poll.opts.map((o, i) =>
+      h(
+        'button',
+        { class: `opt${mine.has(i) ? ' on' : ''}`, type: 'button', 'data-testid': 'chat-poll-opt', 'aria-pressed': String(mine.has(i)), onclick: () => choose(i), style: `--share:${voters ? Math.round((counts[i] / voters) * 100) : 0}%` },
+        h('span', { class: 'o', text: displayText(o) }),
+        h('span', { class: 'n', text: String(counts[i]) }),
+      ),
+    ),
+    h('span', { class: 's', text: t('Votes: {n}', { n: voters }) }),
+  );
+}
+
+/** Reactions under a bubble: each emoji with how many; yours highlighted (tap to take it back). */
+function reactionsRow(chat, conv, m, refresh) {
+  const r = m.reacts || {};
+  const by = new Map();
+  for (const [k, e] of Object.entries(r)) by.set(e, [...(by.get(e) || []), k]);
+  if (!by.size) return null;
+  return h(
+    'div',
+    { class: 'reacts', 'data-testid': 'chat-reacts' },
+    ...[...by].map(([e, ks]) =>
+      h('button', { class: `react${ks.includes('me') ? ' mine' : ''}`, type: 'button', onclick: async () => {
+        await chat.react(conv, m.id, ks.includes('me') ? '' : e).catch((x) => toast(x.message));
+        refresh();
+      } }, `${e}${ks.length > 1 ? ` ${ks.length}` : ''}`), // i18n-ignore: an emoji and a count
+    ),
+  );
+}
+
+/** Everything a message carries beyond its text, in bubble order: [quote, attachment, reactions]. */
+export function richParts(chat, conv, m, msgs, { nameOf = () => null, refresh = () => {} } = {}) {
+  return { quote: m.re ? quote(m, msgs, nameOf) : null, media: attachment(chat, conv, m, refresh), reacts: reactionsRow(chat, conv, m, refresh) };
+}
+
+/** A key that changes whenever what a bubble shows changes (so a cached bubble is drawn again). */
+export function richKey(m) {
+  return [m.re || '', m.got || 0, m.done ? 1 : 0, m.bad ? 1 : 0, JSON.stringify(m.reacts || {}), JSON.stringify(m.votes || {})].join(':');
+}
+
+/** The menu on a message (long press or right click): react, reply, copy. */
+export function messageMenu(chat, conv, m, { onReply, refresh }) {
+  openSheet((close) => [
+    h('div', { class: 'react-pick' }, ...QUICK_REACTIONS.map((e) => h('button', { class: 'react-big', type: 'button', 'data-testid': 'chat-react-pick', 'aria-label': e, onclick: async () => {
+      close();
+      await chat.react(conv, m.id, (m.reacts || {}).me === e ? '' : e).catch((x) => toast(x.message));
+      refresh();
+    } }, e))),
+    h(
+      'div',
+      { class: 'card list chat-menu' },
+      h('button', { class: 'row', type: 'button', 'data-testid': 'chat-reply', onclick: () => (close(), onReply(m)) }, icon('reply'), h('span', { class: 'main', text: t('Reply') })),
+      m.body ? h('button', { class: 'row', type: 'button', 'data-testid': 'chat-copy', onclick: () => (close(), copyText(m.body, t('Copied'))) }, icon('copy'), h('span', { class: 'main', text: t('Copy text') })) : null,
+      h('button', { class: 'row danger', type: 'button', 'data-testid': 'chat-delete-msg', onclick: async () => {
+        close();
+        await chat.deleteMessage(conv, m.id, m.dir).catch((x) => toast(x.message));
+        refresh();
+      } }, icon('trash'), h('span', { class: 'main' }, h('div', { class: 't', text: t('Delete for me') }), h('div', { class: 's', text: t('Only from this device.') }))),
+    ),
+    textButton(t('Cancel'), close),
+  ], { label: t('Message') });
+}
+
+/** Opens the menu on long press (touch) or right click (mouse). */
+export function onHold(el, fn) {
+  let timer = null;
+  el.addEventListener('contextmenu', (e) => {
+    e.preventDefault();
+    fn();
+  });
+  el.addEventListener('touchstart', () => {
+    timer = setTimeout(fn, 500);
+  }, { passive: true });
+  for (const ev of ['touchend', 'touchmove', 'touchcancel']) el.addEventListener(ev, () => clearTimeout(timer), { passive: true });
+}
+
+/** The bar above the composer while replying: what is being answered, and × to stop. */
+export function replyBar(m, nameOf, onCancel) {
+  if (!m) return null;
+  return h('div', { class: 'reply-bar', 'data-testid': 'chat-reply-bar' }, icon('reply'), h('div', { class: 'main' }, h('strong', { text: m.dir === 'out' ? t('You') : nameOf(m.from) || '' }), h('span', { text: displayText(m.body || (m.file ? m.file.name : m.poll ? m.poll.q : '')).slice(0, 80) })), h('button', { class: 'icon-btn', type: 'button', 'aria-label': t('Cancel'), onclick: onCancel }, icon('close')));
+}
+
+/** Sends a picked photo or file, fitted to the conversation's budget first; progress in a toast. */
+async function sendPicked(chat, conv, file, asPhoto, reply, done) {
+  const budget = await chat.fileBudget(conv).catch(() => PHOTO_TARGET);
+  let payload;
+  try {
+    if (asPhoto) {
+      const fitted = await fitPhoto(file, Math.min(PHOTO_TARGET, budget));
+      if (!fitted) return toast(t('This photo could not be made small enough to send.'));
+      payload = { bytes: fitted.bytes, name: 'photo', mime: fitted.mime, w: fitted.w, h: fitted.h };
+    } else {
+      const raw = new Uint8Array(await file.arrayBuffer());
+      const packed = await packFile(raw);
+      if (packed.bytes.length > budget) return toast(t('This file is too big to send here ({max} at most, even compressed).', { max: formatFileSize(budget) }));
+      payload = { bytes: packed.bytes, name: file.name || 'file', mime: file.type || 'application/octet-stream', ...(packed.z ? { z: packed.z } : {}) };
+    }
+  } catch {
+    return toast(t('This file could not be read.'));
+  }
+  done();
+  try {
+    await chat.post(conv, { file: payload, re: reply ? reply.id : undefined, onProgress: () => {} });
+  } catch (e) {
+    if (e && e.code !== 'sendFailed') toast(e.message);
+  }
+}
+
+/** The 📎 button: photo, file, poll, and in a chat with one person, Send BEAM. */
+export function attachButton(app, chat, conv, { getReply, clearReply, refresh, person = null }) {
+  const pick = (accept, asPhoto) => {
+    const input = h('input', { type: 'file', ...(accept ? { accept } : {}), style: 'display:none' });
+    document.body.appendChild(input);
+    input.addEventListener('change', () => {
+      const f = input.files && input.files[0];
+      input.remove();
+      if (f) sendPicked(chat, conv, f, asPhoto, getReply(), () => (clearReply(), refresh()));
+    }, { once: true });
+    input.click();
+  };
+  return h('button', { class: 'icon-btn chat-attach', type: 'button', 'aria-label': t('Attach'), 'data-testid': 'chat-attach', onclick: () =>
+    openSheet((close) => {
+      // the person, once their profile is known (a group has none: BEAM is sent to one person)
+      const who = typeof person === 'function' ? person() : person;
+      return [
+      h('h2', { class: 'title', text: t('Send') }),
+      h(
+        'div',
+        { class: 'card list chat-menu' },
+        h('button', { class: 'row', type: 'button', 'data-testid': 'chat-attach-photo', onclick: () => (pick('image/*', true), close()) }, icon('image'), h('span', { class: 'main' }, h('div', { class: 't', text: t('Photo') }), h('div', { class: 's', text: t('Made smaller before it goes; where it was taken is removed.') }))),
+        h('button', { class: 'row', type: 'button', 'data-testid': 'chat-attach-file', onclick: () => (pick('', false), close()) }, icon('file'), h('span', { class: 'main' }, h('div', { class: 't', text: t('File') }), h('div', { class: 's', text: t('Compressed when that helps.') }))),
+        h('button', { class: 'row', type: 'button', 'data-testid': 'chat-attach-poll', onclick: () => (close(), pollSheet(chat, conv, refresh)) }, icon('poll'), h('span', { class: 'main', text: t('Poll') })),
+        who ? h('button', { class: 'row', type: 'button', 'data-testid': 'chat-attach-tip', onclick: () => {
+          close();
+          // The wallet's own Send and approve sheet make the payment; the chat only shows it afterwards.
+          startTip(app, conv, who, '');
+        } }, icon('send'), h('span', { class: 'main' }, h('div', { class: 't', text: t('Send BEAM') }), h('div', { class: 's', text: t('To @{name}, shown in this chat.', { name: who.name }) }))) : null,
+      ),
+      textButton(t('Cancel'), close),
+    ];
+    }, { label: t('Send') }),
+  }, icon('plus'));
+}
+
+function pollSheet(chat, conv, refresh) {
+  const q = h('input', { class: 'input', type: 'text', maxlength: String(POLL_TEXT_MAX), placeholder: t('Question'), 'aria-label': t('Question'), 'data-testid': 'poll-q' });
+  const opts = [h('input', { class: 'input', type: 'text', maxlength: String(POLL_OPTION_MAX), placeholder: t('Option {n}', { n: 1 }), 'data-testid': 'poll-opt' }), h('input', { class: 'input', type: 'text', maxlength: String(POLL_OPTION_MAX), placeholder: t('Option {n}', { n: 2 }), 'data-testid': 'poll-opt' })];
+  let multi = false;
+  openSheet((close, rerender) => {
+    const list = opts.map((o) => h('div', { class: 'field' }, o));
+    const ready = () => q.value.trim() && opts.filter((o) => o.value.trim()).length >= 2;
+    const send = async () => {
+      if (!ready()) return;
+      const poll = { q: q.value.trim(), opts: opts.map((o) => o.value.trim()).filter(Boolean), multi };
+      close();
+      try {
+        await chat.post(conv, { poll });
+      } catch (e) {
+        if (e && e.code !== 'sendFailed') toast(e.message);
+      }
+      refresh();
+    };
+    return [
+      h('h2', { class: 'title', text: t('New poll') }),
+      h('label', { class: 'field' }, t('Question'), q),
+      ...list,
+      opts.length < POLL_OPTIONS_MAX ? textButton(t('Add an option'), () => {
+        opts.push(h('input', { class: 'input', type: 'text', maxlength: String(POLL_OPTION_MAX), placeholder: t('Option {n}', { n: opts.length + 1 }), 'data-testid': 'poll-opt' }));
+        rerender();
+      }) : null,
+      h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: multi ? '' : null, onchange: (e) => (multi = e.target.checked) }), t('People may choose more than one')),
+      primary(t('Send poll'), send, { 'data-testid': 'poll-send' }),
+      textButton(t('Cancel'), close),
+    ];
+  }, { label: t('New poll') });
+}
+
+/** The 🎤 button: hold-free: tap to record, tap again to send (or × to throw away). */
+export function voiceButton(chat, conv, { getReply, clearReply, refresh, slot }) {
+  const btn = h('button', { class: 'chat-send chat-mic', type: 'button', 'aria-label': t('Voice message'), 'data-testid': 'chat-mic' }, icon('mic'));
+  btn.onclick = async () => {
+    let rec;
+    try {
+      rec = await recordVoice();
+    } catch {
+      return toast(t('The microphone could not be used. Allow it for this site in the browser settings.'));
+    }
+    const t0 = Date.now();
+    const clock = h('span', { class: 'rec-time', text: '0:00' });
+    const timer = setInterval(() => {
+      const s = Math.floor((Date.now() - t0) / 1000);
+      clock.textContent = `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+      if (s >= VOICE_MAX_SECONDS) finish(true);
+    }, 500);
+    const bar = h('div', { class: 'chat-recording', 'data-testid': 'chat-recording' }, h('span', { class: 'rec-dot' }), clock, h('button', { class: 'btn btn-text', type: 'button', onclick: () => finish(false) }, t('Cancel')), h('button', { class: 'chat-send', type: 'button', 'aria-label': t('Send'), 'data-testid': 'chat-rec-send', onclick: () => finish(true) }, icon('plane')));
+    const before = [...slot.childNodes];
+    put(slot, bar);
+    let ended = false;
+    async function finish(send) {
+      if (ended) return;
+      ended = true;
+      clearInterval(timer);
+      put(slot, ...before);
+      if (!send) return rec.cancel();
+      const v = await rec.stop();
+      if (!v.bytes.length) return;
+      const reply = getReply();
+      clearReply();
+      try {
+        await chat.post(conv, { file: { bytes: v.bytes, name: 'voice', mime: v.mime, dur: v.dur }, re: reply ? reply.id : undefined });
+      } catch (e) {
+        if (e && e.code !== 'sendFailed') toast(e.message);
+      }
+      refresh();
+    }
+  };
+  return btn;
+}
+
+/** "Too large" in the person's words, for a file. */
+export const budgetNote = (bytes) => notice('info', t('Files up to {max} can be sent here.', { max: formatFileSize(bytes) }));
+
+// ---------------------------------------------------------------- formatting, swipe, keys
+
+// Formatting as messengers write it: **bold**, __italic__ or _italic_, ~~strike~~, `code`, ```block```, and
+// links (https:// only). Drawn as text nodes and elements, never as HTML, so no message can add markup.
+const FORMAT_RE = /```([\s\S]+?)```|`([^`\n]+)`|\*\*([^*\n]+?)\*\*|__([^_\n]+?)__|(?<![\p{L}\p{N}_])_([^_\n]+?)_(?![\p{L}\p{N}_])|~~([^~\n]+?)~~|(https:\/\/[^\s<>"'`]+[^\s<>"'`.,;:!?)\]])/gu;
+
+/** Message text with its formatting, as nodes. */
+export function formatText(text) {
+  const out = [];
+  let last = 0;
+  for (const m of text.matchAll(FORMAT_RE)) {
+    if (m.index > last) out.push(text.slice(last, m.index));
+    if (m[1] !== undefined) out.push(h('pre', { class: 'code-block' }, h('code', { text: m[1].replace(/^\n|\n$/g, '') })));
+    else if (m[2] !== undefined) out.push(h('code', { text: m[2] }));
+    else if (m[3] !== undefined) out.push(h('strong', { text: m[3] }));
+    else if (m[4] !== undefined || m[5] !== undefined) out.push(h('em', { text: m[4] !== undefined ? m[4] : m[5] }));
+    else if (m[6] !== undefined) out.push(h('s', { text: m[6] }));
+    else if (m[7] !== undefined) out.push(linkTo(m[7]));
+    last = m.index + m[0].length;
+  }
+  if (last < text.length) out.push(text.slice(last));
+  return out;
+}
+
+/** A link in a message: opening it asks first, showing where it really goes (the site sees your IP address). */
+function linkTo(href) {
+  let url;
+  try {
+    url = new URL(href);
+  } catch {
+    return href;
+  }
+  if (url.protocol !== 'https:') return href;
+  const a = h('a', { href: url.href, rel: 'noopener noreferrer nofollow', target: '_blank', 'data-testid': 'chat-link', text: href });
+  a.addEventListener('click', (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    openSheet((close) => [
+      h('h2', { class: 'title', text: t('Open this link?') }),
+      h('p', { class: 'mono-s break', text: url.href }),
+      h('p', { class: 'small', text: t('It opens in your browser, and that site sees your IP address. Open it only if you trust who sent it.') }),
+      primary(t('Open {site}', { site: url.hostname }), () => {
+        close();
+        window.open(url.href, '_blank', 'noopener,noreferrer');
+      }, { 'data-testid': 'chat-link-open' }),
+      textButton(t('Cancel'), close),
+    ], { label: t('Open this link?') });
+  });
+  return a;
+}
+
+/**
+ * Swipe a message to the left to answer it, as in Telegram: the bubble follows the finger, a reply arrow
+ * appears, and past the threshold letting go starts the reply (with a short vibration where there is one).
+ */
+export function swipeToReply(el, onReply) {
+  const LIMIT = 72;
+  const FIRE = 52;
+  let x0 = 0;
+  let y0 = 0;
+  let dx = 0;
+  let tracking = null; // null: undecided, true: horizontal swipe, false: a scroll
+  const arrow = h('span', { class: 'swipe-reply', 'aria-hidden': 'true' }, icon('reply'));
+  el.prepend(arrow);
+  el.addEventListener('touchstart', (e) => {
+    const p = e.touches[0];
+    x0 = p.clientX;
+    y0 = p.clientY;
+    dx = 0;
+    tracking = null;
+    el.style.transition = 'none';
+  }, { passive: true });
+  el.addEventListener('touchmove', (e) => {
+    const p = e.touches[0];
+    const mx = p.clientX - x0;
+    const my = p.clientY - y0;
+    if (tracking === null && (Math.abs(mx) > 8 || Math.abs(my) > 8)) tracking = Math.abs(mx) > Math.abs(my) * 1.4 && mx < 0;
+    if (!tracking) return;
+    dx = Math.max(-LIMIT, Math.min(0, mx));
+    el.style.transform = `translateX(${dx}px)`;
+    arrow.style.opacity = String(Math.min(1, -dx / FIRE));
+    if (dx <= -FIRE && !el.dataset.armed) {
+      el.dataset.armed = '1';
+      if (navigator.vibrate) navigator.vibrate(8);
+    } else if (dx > -FIRE) delete el.dataset.armed;
+  }, { passive: true });
+  const end = () => {
+    el.style.transition = '';
+    el.style.transform = '';
+    arrow.style.opacity = '';
+    if (tracking && dx <= -FIRE) onReply();
+    delete el.dataset.armed;
+    tracking = null;
+    dx = 0;
+  };
+  el.addEventListener('touchend', end, { passive: true });
+  el.addEventListener('touchcancel', end, { passive: true });
+}
+
+/**
+ * The composer's keys, as on desktop messengers: Esc stops a reply; ↑ in an empty box answers the last message;
+ * Ctrl/⌘+B and Ctrl/⌘+I put **bold** or _italic_ around the selection; Ctrl/⌘+Shift+X ~~strikes~~ it;
+ * Ctrl/⌘+E makes it `code`. (Enter sends and Shift+Enter starts a new line, as before.)
+ */
+export function composerKeys(box, { getReply, setReply, lastMessage, onChange }) {
+  const wrap = (mark) => {
+    const a = box.selectionStart;
+    const b = box.selectionEnd;
+    const v = box.value;
+    box.value = v.slice(0, a) + mark + v.slice(a, b) + mark + v.slice(b);
+    box.setSelectionRange(a + mark.length, b + mark.length);
+    onChange();
+  };
+  box.addEventListener('keydown', (e) => {
+    const mod = e.ctrlKey || e.metaKey;
+    if (e.key === 'Escape' && getReply()) {
+      e.preventDefault();
+      setReply(null);
+    } else if (e.key === 'ArrowUp' && !box.value && !mod) {
+      const m = lastMessage();
+      if (m) {
+        e.preventDefault();
+        setReply(m);
+      }
+    } else if (mod && !e.altKey && (e.key === 'b' || e.key === 'B') && !e.shiftKey) {
+      e.preventDefault();
+      wrap('**');
+    } else if (mod && !e.altKey && (e.key === 'i' || e.key === 'I') && !e.shiftKey) {
+      e.preventDefault();
+      wrap('_');
+    } else if (mod && e.shiftKey && (e.key === 'x' || e.key === 'X')) {
+      e.preventDefault();
+      wrap('~~');
+    } else if (mod && !e.shiftKey && (e.key === 'e' || e.key === 'E')) {
+      e.preventDefault();
+      wrap('`');
+    }
+  });
+}
+
+/** Double-tap (or double-click) a message to send 👍, as Telegram's quick reaction; again takes it back. */
+export function doubleTapReact(el, chat, conv, m, refresh) {
+  el.addEventListener('dblclick', async (e) => {
+    if (e.target.closest('a, button, audio, img, .poll')) return;
+    e.preventDefault();
+    await chat.react(conv, m.id, (m.reacts || {}).me === '👍' ? '' : '👍').catch((x) => toast(x.message));
+    refresh();
+  });
+}
+
+/** Tapping a quote goes to the message it quotes, and lights it up for a moment. */
+export function jumpTo(list, id) {
+  const el = list.querySelector(`[data-msg-id="${id}"]`);
+  if (!el) return toast(t('That message is not here any more.'));
+  el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  el.classList.add('flash');
+  setTimeout(() => el.classList.remove('flash'), 1400);
+}
+
+// ---------------------------------------------------------------- tips typed in the chat
+
+// "/tip @username {amount} {aid}": the asset by its id (a ticker can be anyone's), none for BEAM. @username may be
+// left out in a chat with one person, or when replying (the tip goes to whoever wrote that message).
+const TIP_RE = /^\/tip(?:\s+@([a-z][a-z0-9_]{2,31}))?\s+([0-9]{1,12}(?:[.,][0-9]{1,8})?)(?:\s+#?([0-9]{1,10}))?\s*$/i;
+
+/** A tip typed in the composer: {name, amount, aid} (amount as typed, a decimal), or null when it is not one. */
+export function parseTip(text) {
+  const m = TIP_RE.exec(String(text || '').trim());
+  if (!m) return null;
+  const amount = m[2].replace(',', '.');
+  if (!/[1-9]/.test(amount)) return null;
+  const aid = m[3] ? Number(m[3]) : 0;
+  if (!Number.isSafeInteger(aid) || aid > 0xffffffff) return null;
+  return { name: m[1] ? m[1].toLowerCase() : null, amount, aid };
+}
+
+/**
+ * Starts a tip: the wallet's own Send screen, filled in, then its review and approve sheet with the password.
+ * Nothing is paid here; the chat shows "BEAM sent" only after the payment was approved and started (review.js).
+ */
+export function startTip(app, conv, person, amount, aid = 0, re = null) {
+  const addr = String(person.addr).replace(/^0+(?=.)/, '');
+  app.sendDraft = { address: addr, amount, assetId: aid, note: '' };
+  app.chatTip = { conv, addr, aid, ...(re ? { re } : {}) };
+  app.go('send');
+}

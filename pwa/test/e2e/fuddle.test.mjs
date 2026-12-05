@@ -339,7 +339,7 @@ test('dApps -> Fuddle: the game waiting for a guess first, then the tournaments 
   assert.deepEqual(rows.map((r) => r.id), ['fuddle-tour-1', 'fuddle-tour-0'], 'newest first; the one its service never accepted is not listed');
   assert.match(rows[1].text, /Entry 1 BEAM · prize pool 3\.8541 BEAM/);
   assert.match(rows[1].text, /Entries close in about 5 hours · ends in about 12 hours/);
-  assert.match(rows[1].text, /\d of 4 places free/);
+  assert.match(rows[1].text, /\d of 4 places left/);
   assert.match(rows[1].text, /Answers by the Beam PWA service/);
   const mine = await page.$$eval(`${tid('fuddle-mine')} .row`, (els) => els.map((e) => [e.dataset.testid, e.dataset.outcome, e.querySelector('.s').textContent]));
   assert.deepEqual(mine.map((m) => m[1]), ['playing', 'failed'], 'what is in play or owes money; finished games are under All your games');

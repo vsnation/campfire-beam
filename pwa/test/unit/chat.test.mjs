@@ -469,6 +469,67 @@ test('group names follow the contract: 1 to 48 bytes of ordinary text', () => {
   assert.equal(C.groupNameProblem('tab\there'), 'chars');
 });
 
+test('a photo goes in pieces and arrives whole; a reply, a reaction and a poll vote travel too', async () => {
+  const net = network();
+  let clock = 1764950000000;
+  const now = () => clock;
+  const A = `${'a1'.repeat(32)}00`;
+  const B = `${'b2'.repeat(32)}01`;
+  const alice = wallet(net, { name: 'alice', pk: A, secret: 'aa'.repeat(32), now });
+  const bob = wallet(net, { name: 'bob', pk: B, secret: 'bb'.repeat(32), now });
+  // a "photo": JPEG magic + 40 KB (three pieces)
+  const bytes = new Uint8Array(40000);
+  bytes.set([0xff, 0xd8, 0xff, 0xe0]);
+  for (let i = 4; i < bytes.length; i++) bytes[i] = (i * 7) & 255;
+  let progress = 0;
+  await alice.chat.post(B, { text: 'look', file: { bytes, name: 'p.jpg', mime: 'image/jpeg', w: 10, h: 10 }, onProgress: (n) => (progress = n) });
+  assert.equal(progress, 3);
+  await bob.chat.receive();
+  const [m] = await bob.chat.messages(A);
+  assert.equal(m.body, 'look');
+  assert.equal(m.done, true);
+  const f = await bob.chat.fileOf(A, m);
+  assert.deepEqual([f.mime, f.bytes.length], ['image/jpeg', 40000]);
+  assert.ok(f.bytes.every((b, i) => b === bytes[i]));
+  // reply, reaction, poll + vote
+  await bob.chat.post(A, { text: 'nice', re: m.id });
+  await bob.chat.react(A, m.id, '❤️');
+  await alice.chat.post(B, { poll: { q: 'Lunch?', opts: ['yes', 'no'], multi: false } });
+  await alice.chat.receive();
+  const am = await alice.chat.messages(B);
+  assert.equal(am.find((x) => x.body === 'nice').re, m.id);
+  assert.equal(am.find((x) => x.id === m.id).reacts[B], '❤️');
+  await bob.chat.receive();
+  const poll = (await bob.chat.messages(A)).find((x) => x.poll);
+  await bob.chat.vote(A, poll.id, [0]);
+  await alice.chat.receive();
+  assert.deepEqual((await alice.chat.messages(B)).find((x) => x.poll).votes[B], [0]);
+});
+
+test('pieces that do not make the announced file are never shown; a piece with no header is not kept', async () => {
+  const net = network();
+  const now = () => 1764950000000;
+  const A = `${'a1'.repeat(32)}00`;
+  const B = `${'b2'.repeat(32)}01`;
+  const alice = wallet(net, { name: 'alice', pk: A, secret: 'aa'.repeat(32), now });
+  const bob = wallet(net, { name: 'bob', pk: B, secret: 'bb'.repeat(32), now });
+  const k = C.addr80(bob.addr);
+  const send = async (kk, body) => {
+    const d = P.draft({ cid: C.CHAT_CID, k: kk, from: A, to: B, body, ts: now() });
+    (net.inboxes.get(k) || net.inboxes.set(k, []).get(k)).push({ id: (net.inboxes.get(k) || []).length + 1, timestamp: 1, sender: 'ff', message: P.wire(d, fakeSig('aa'.repeat(32), await P.signedText({ cid: C.CHAT_CID, ...d }))) });
+  };
+  net.inboxes.set(k, []);
+  const f = 'cd'.repeat(16);
+  await send('part', JSON.stringify({ f: 'ee'.repeat(16), i: 0, d: 'AAAA' })); // no header: dropped
+  await send('rich', JSON.stringify({ file: { f, name: 'x.jpg', mime: 'image/jpeg', size: 3, sha: '00'.repeat(32), n: 1 } }));
+  await send('part', JSON.stringify({ f, i: 0, d: 'AAAA' })); // 3 bytes, but not the announced SHA-256
+  await bob.chat.receive();
+  const [m] = await bob.chat.messages(A);
+  assert.equal(m.bad, true);
+  assert.equal(await bob.chat.fileOf(A, m), null);
+  assert.deepEqual(await bob.vault.parts(A, A, 'ee'.repeat(16)), {});
+});
+
 test('a blocked sender is dropped unread and gets no delivery note; unblocking lets later messages in', async () => {
   const net = network();
   let clock = 1764950000000;

@@ -91,7 +91,7 @@ test('no node answers but the explorer does: the nodes are down, not the person\
   assert.equal(r.nodesDown, true);
   assert.match(r.title, /BEAM's nodes aren't answering/);
   assert.match(r.detail, /Your internet works/);
-  assert.match(r.detail, /coins are safe/);
+  assert.match(r.detail, /coins stay on the blockchain/);
   assert.equal(r.canSend, false);
   // Own node: still about that node.
   const own = assessSync({ ...base, everConnected: false, nodeConnected: false, connectFailed: true, status: null, explorer: ex(4_000_000), ownNode: 'node.example:8200' });

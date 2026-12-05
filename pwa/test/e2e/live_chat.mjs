@@ -126,7 +126,7 @@ async function getName(p, n, name) {
   await topUp(p, n);
   await openMessages(p);
   await p.fill(tid('chat-name'), name);
-  await p.waitForFunction(() => /is free/.test(document.querySelector('[data-testid="chat-name-status"]').textContent), null, { timeout: 180000 });
+  await p.waitForFunction(() => /is available/.test(document.querySelector('[data-testid="chat-name-status"]').textContent), null, { timeout: 180000 });
   await p.waitForFunction(() => !document.querySelector('[data-testid="chat-register"]').disabled, null, { timeout: 120000 });
   const drawn = groth(await p.textContent(tid('chat-total')));
   await p.click('details.small summary');
@@ -135,7 +135,7 @@ async function getName(p, n, name) {
   const [price, fee] = exact;
   if (fee !== NAME_FEE) throw new Error(`${n}: the screen says the fee is ${fee}`);
   if (price + fee - drawn > 500000n || drawn - price - fee > 500000n) throw new Error(`${n}: −${drawn} drawn, but ${price} + ${fee} explained`);
-  log(`${n}: ${name} is free; −${drawn} drawn, exactly ${price} + ${fee}`);
+  log(`${n}: ${name} is available; −${drawn} drawn, exactly ${price} + ${fee}`);
   await shot(p, `live-chat-${n}-01-free`);
   const before = BigInt((await total(p, 0)).available);
   const seen = await txIds(p);
@@ -285,6 +285,92 @@ try {
   await sendText(A, 'Great, works both ways ✅');
   await sleep(2000);
   await shot(A, 'live-chat-A-07-thread');
+
+  // ---------------------------------------------------------------- a group: A creates it, invites B, both write
+  if (process.env.LIVE_GROUPS !== '0') {
+    const gname = `PWA test ${suffix}`;
+    // One group change: no payment on the sheet, exactly its network fee, and nothing but the fee leaves.
+    const groupStep = async (p, n, label, fee, click) => {
+      const before = BigInt((await total(p, 0)).available);
+      const seen = await txIds(p);
+      await click();
+      await approveIf(p, `${n}-${label}`, (sh) => (sh.pay || sh.pay2 || sh.get ? `it moves ${sh.pay || ''} ${sh.get || ''}` : groth(sh.fee) !== fee ? `fee ${sh.fee}, expected ${fee}` : !/Confirm the group change/.test(sh.title) ? `title ${sh.title}` : null));
+      const tx = await waitTx(p, (t) => !seen.has(t.txId), `${n} ${label}`);
+      log(`${n}: ${label} confirmed, kernel ${tx.kernel}`);
+      await sleep(10000);
+      await awake(p);
+      const moved = before - BigInt((await total(p, 0)).available);
+      if (moved !== fee) throw new Error(`${n} ${label}: BEAM moved ${moved}, the sheet said ${fee}`);
+    };
+    const FEE = { create: 1900000n, invite: 1450000n, join: 2600000n, leave: 2250000n, delete: 2150000n };
+    // create
+    await openMessages(A);
+    await A.click(tid('chat-new'));
+    await A.click(tid('chat-new-group'));
+    await A.fill(tid('group-name'), gname);
+    await shot(A, 'live-chat-A-11-new-group');
+    await groupStep(A, 'A', 'create', FEE.create, () => A.click(tid('group-create')));
+    await openMessages(A);
+    await A.waitForSelector(`[data-testid="chat-row"][data-group="1"][data-name="${gname}"]`, { timeout: 5 * 60000 });
+    await A.click(`[data-testid="chat-row"][data-group="1"][data-name="${gname}"]`);
+    await waitScreen(A, 'groupThread');
+    await sleep(2000);
+    await shot(A, 'live-chat-A-12-group-empty');
+    // invite B
+    await A.click(tid('chat-menu'));
+    await A.click(tid('group-members'));
+    await A.fill(tid('group-invite-name'), nameB);
+    await A.waitForSelector(tid('group-invite-go'), { timeout: 120000 });
+    await shot(A, 'live-chat-A-13-invite');
+    await groupStep(A, 'A', 'invite', FEE.invite, () => A.click(tid('group-invite-go')));
+    // B accepts
+    await openMessages(B);
+    await B.waitForSelector(`[data-testid="group-invite"][data-name="${gname}"]`, { timeout: 5 * 60000 });
+    await shot(B, 'live-chat-B-11-invited');
+    await groupStep(B, 'B', 'join', FEE.join, () => B.click(`[data-testid="group-invite"][data-name="${gname}"] [data-testid="group-invite-join"]`));
+    // both write
+    await openMessages(A);
+    await A.click(`[data-testid="chat-row"][data-group="1"][data-name="${gname}"]`);
+    await waitScreen(A, 'groupThread');
+    await A.waitForFunction(() => /2 members/.test(document.querySelector('.chat-head .s')?.textContent || ''), null, { timeout: 5 * 60000 });
+    await sendText(A, 'Welcome to the group 👋');
+    log('A: wrote to the group');
+    await openMessages(B);
+    await B.waitForSelector(`[data-testid="chat-row"][data-group="1"][data-name="${gname}"]`, { timeout: 5 * 60000 });
+    await B.click(`[data-testid="chat-row"][data-group="1"][data-name="${gname}"]`);
+    await waitScreen(B, 'groupThread');
+    await waitIn(B, 'Welcome to the group');
+    // the sender's name once the member list is read (until then "…", never "a former member")
+    await B.waitForFunction(() => (document.querySelector('[data-testid="chat-sender"]')?.textContent || '…') !== '…', null, { timeout: 120000 });
+    const sender = await B.textContent(tid('chat-sender'));
+    if (sender.trim() !== `@${nameA}`) throw new Error(`B sees the group message as from "${sender}"`);
+    await sendText(B, 'Thanks! Group chat works.');
+    await shot(B, 'live-chat-B-12-group');
+    await openMessages(A);
+    await A.click(`[data-testid="chat-row"][data-group="1"][data-name="${gname}"]`);
+    await waitScreen(A, 'groupThread');
+    await waitIn(A, 'Group chat works');
+    log('A: has B\'s answer in the group');
+    await sleep(1500);
+    await shot(A, 'live-chat-A-14-group');
+    await A.click(tid('chat-menu'));
+    await A.click(tid('group-members'));
+    await A.waitForSelector(tid('group-member'), { timeout: 60000 });
+    await sleep(1000);
+    await shot(A, 'live-chat-A-15-members');
+    await A.keyboard.press('Escape');
+    // clean up: B leaves, A deletes the empty group
+    await B.click(tid('chat-menu'));
+    await groupStep(B, 'B', 'leave', FEE.leave, () => B.click(tid('group-leave')));
+    await openMessages(A);
+    await A.click(`[data-testid="chat-row"][data-group="1"][data-name="${gname}"]`);
+    await waitScreen(A, 'groupThread');
+    await A.click(tid('chat-menu'));
+    await A.click(tid('group-members'));
+    await A.waitForSelector(tid('group-delete'), { timeout: 5 * 60000 });
+    await groupStep(A, 'A', 'delete', FEE.delete, () => A.click(tid('group-delete')));
+    log('GROUPS PASSED');
+  }
 
   // ---------------------------------------------------------------- light theme, and the chat menu
   for (const [p, n, other] of [[A, 'A', nameB], [B, 'B', nameA]]) {

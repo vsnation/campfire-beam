@@ -422,7 +422,7 @@ test('the check before sharing: waiting, checking each code, ready; a squatted b
     const failed = await page.textContent(tid('codes-check-failed'));
     console.log(`# check failed: ${failed}`);
     assert.match(failed, /^Do not share these codes\. A code holds a different amount than this batch locked\./);
-    assert.match(failed, /Your funds are safe: take this batch back in My batches/);
+    assert.match(failed, /Nothing is lost: take this batch back in My batches/);
     assert.equal(await page.$(tid('code')), null);
     assert.equal(await page.textContent(tid('codes-make-new')), 'Make new codes');
     assert.equal(await page.textContent(tid('codes-take-back')), 'Take the batch back');

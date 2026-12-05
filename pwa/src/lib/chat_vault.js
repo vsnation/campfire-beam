@@ -21,6 +21,7 @@ import { deriveSealKey, KDF_HKDF, KDF_PBKDF2 } from './contacts.js';
 import { prefixOf } from './wallet_scope.js';
 import { store as appStore } from './store.js';
 import { MAX_AGE_MS, isKey, isMsgId, isConvKey } from './chat_proto.js';
+import { cleanFile, cleanPoll, cleanEmoji, TEXT_MAX_CHARS, POLL_OPTIONS_MAX, FILE_MAX_PARTS } from './chat_content.js';
 
 export const CHAT_DATA_INFO = 'beam-pwa-chat-v1';
 const KIND = 'beam-pwa-chat';
@@ -69,6 +70,29 @@ export function cleanMsg(m) {
   if (m.imported === true) out.imported = true;
   // In a group: who wrote it (their chat key).
   if (m.dir === 'in' && isKey(m.from)) out.from = m.from;
+  // What a message can carry beyond text (lib/chat_content.js), each checked again here.
+  if (isMsgId(m.re)) out.re = m.re;
+  const file = cleanFile(m.file);
+  if (file) {
+    out.file = file;
+    if (Number.isSafeInteger(m.got) && m.got >= 0 && m.got <= FILE_MAX_PARTS) out.got = m.got;
+    if (m.done === true) out.done = true;
+    if (m.bad === true) out.bad = true;
+  }
+  const poll = cleanPoll(m.poll);
+  if (poll) {
+    out.poll = poll;
+    out.votes = {};
+    if (m.votes && typeof m.votes === 'object') for (const [k, v] of Object.entries(m.votes).slice(0, 600)) if ((isKey(k) || k === 'me') && Array.isArray(v) && v.length <= POLL_OPTIONS_MAX && v.every((i) => Number.isSafeInteger(i) && i >= 0 && i < poll.opts.length)) out.votes[k] = v;
+  }
+  if (m.tip && typeof m.tip === 'object' && typeof m.tip.amount === 'string' && /^[1-9][0-9]{0,17}$/.test(m.tip.amount)) out.tip = { amount: m.tip.amount, aid: Number.isSafeInteger(m.tip.aid) && m.tip.aid >= 0 && m.tip.aid <= 0xffffffff ? m.tip.aid : 0, ...(typeof m.tip.txId === 'string' && /^[0-9a-f]{32}$/.test(m.tip.txId) ? { txId: m.tip.txId } : {}) };
+  if (m.reacts && typeof m.reacts === 'object') {
+    const r = {};
+    for (const [k, v] of Object.entries(m.reacts).slice(0, 600)) if ((isKey(k) || k === 'me') && cleanEmoji(v)) r[k] = v;
+    if (Object.keys(r).length) out.reacts = r;
+  }
+  // too long: refused, never cut (the cheap length first; a code point is at most 2 UTF-16 units)
+  if (out.body.length > TEXT_MAX_CHARS * 2 || (out.body.length > TEXT_MAX_CHARS && [...out.body].length > TEXT_MAX_CHARS)) return null;
   return out;
 }
 
@@ -195,6 +219,27 @@ export class ChatVault {
       this.#convs.set(pk, { msgs });
     }
     return this.#convs.get(pk);
+  }
+
+  /** The record id of a file's pieces: salted, like a conversation's. owner is the sender's key, or 'me'. */
+  async #partsId(conv, owner, f) {
+    const d = await subtle().digest('SHA-256', enc.encode(`${this.#header.salt}|a|${conv}|${owner}|${f}`));
+    return Array.from(new Uint8Array(d).subarray(0, 16), (b) => b.toString(16).padStart(2, '0')).join('');
+  }
+
+  /** A file's pieces as stored: {parts: {index: base64}} (empty when none). */
+  async parts(conv, owner, f) {
+    await this.#open();
+    const id = await this.#partsId(conv, owner, f);
+    const x = await this.#readRecord(`a:${id}`, this.keys.conv(`a${id}`));
+    return x && x.parts && typeof x.parts === 'object' ? x.parts : {};
+  }
+
+  /** Stores a file's pieces (a whole new set: the caller merged what was there). */
+  async putParts(conv, owner, f, parts) {
+    await this.#open();
+    const id = await this.#partsId(conv, owner, f);
+    await this.#writeRecord(`a:${id}`, this.keys.conv(`a${id}`), { parts });
   }
 
   /** The index: {lastId, address, convs: {pk: {name, display, lastTs, lastText, lastDir, unread}}}. A copy. */

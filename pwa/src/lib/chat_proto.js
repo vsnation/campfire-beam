@@ -21,9 +21,14 @@
 //   messages by sending first under their field.
 //
 // i18n-ignore-file: a wire format; refusals are codes for the caller, never shown as they are
+import { parseBody } from './chat_content.js';
 
 export const PROTO = 1;
-export const KINDS = Object.freeze(['dm', 'ack', 'gm']);
+export const KINDS = Object.freeze(['dm', 'ack', 'gm', 'rich', 'part', 'react', 'vote']);
+/** Kinds that may go to a group ("to" = "g" + id); 'gm' only goes to one, 'dm' and 'ack' never. */
+const TO_GROUP_OK = new Set(['gm', 'rich', 'part', 'react', 'vote']);
+/** Longest body of a file piece, in UTF-8 bytes (base64 of lib/chat_content.js PART_BYTES, with its JSON). */
+export const PART_BODY_MAX_BYTES = 24300;
 
 /** Longest message text, in characters (code points). */
 export const BODY_MAX_CHARS = 4000;
@@ -82,13 +87,18 @@ export function randomSender(random = (n) => globalThis.crypto.getRandomValues(n
   return '0'.repeat(16) + hex(random(32));
 }
 
-/** The body's length checks; null when fine, else a code. */
-export function bodyProblem(body) {
+/** The body's length checks; null when fine, else a code. A file piece is longer; its shape is checked later. */
+export function bodyProblem(body, k = 'dm') {
   if (typeof body !== 'string') return 'body';
-  if ([...body].length > BODY_MAX_CHARS) return 'tooLong';
-  if (enc.encode(body).length > BODY_MAX_BYTES) return 'tooLong';
+  if (k === 'part') return body.length > PART_BODY_MAX_BYTES ? 'tooLong' : null;
+  if ([...body].length > BODY_MAX_CHARS + 200) return 'tooLong';
+  if (enc.encode(body).length > BODY_MAX_BYTES + 800) return 'tooLong';
+  if ((k === 'dm' || k === 'gm') && ([...body].length > BODY_MAX_CHARS || enc.encode(body).length > BODY_MAX_BYTES)) return 'tooLong';
   return null;
 }
+
+/** Where a kind may go: a group ("g" + id) or a person's key. */
+export const toOk = (k, to) => (k === 'gm' ? isGroupTo(to) : TO_GROUP_OK.has(k) ? isGroupTo(to) || isKey(to) : isKey(to));
 
 /** The exact text that is signed. Every field but the body has a fixed alphabet, so '|' cannot occur inside one. */
 export async function signedText({ cid, k, from, to, id, ts, body }) {
@@ -100,11 +110,11 @@ export function draft({ cid, k = 'dm', from, to, body, ts = Date.now(), id = new
   if (!CID_RE.test(cid)) throw new TypeError('cid');
   if (!KINDS.includes(k)) throw new TypeError('kind');
   if (!isKey(from)) throw new TypeError('key');
-  if (k === 'gm' ? !isGroupTo(to) : !isKey(to)) throw new TypeError('key');
+  if (!toOk(k, to)) throw new TypeError('key');
   if (from === to) throw new TypeError('self');
   if (!isMsgId(id)) throw new TypeError('id');
   if (!Number.isSafeInteger(ts) || ts <= 0) throw new TypeError('ts');
-  const p = bodyProblem(body);
+  const p = bodyProblem(body, k);
   if (p) throw new RangeError(p);
   if (k === 'ack' && !isMsgId(body)) throw new TypeError('ack body');
   return { pwachat: PROTO, k, id, from, to, ts, body };
@@ -130,11 +140,12 @@ export function precheck(raw, { myKey, now = Date.now(), seen = () => false }) {
   if (!isMsgId(m.id) || !isKey(m.from) || !sigDecodable(m.sig)) return { ok: false, why: 'shape' };
   // A group message is "to" its group (who is in it is checked against the contract after this); any other
   // kind is to this wallet's own key.
-  if (m.k === 'gm' ? !isGroupTo(m.to) : !isKey(m.to)) return { ok: false, why: 'shape' };
-  if (m.k !== 'gm' && m.to !== myKey) return { ok: false, why: 'notForMe' };
+  if (!toOk(m.k, m.to)) return { ok: false, why: 'shape' };
+  if (isKey(m.to) && m.to !== myKey) return { ok: false, why: 'notForMe' };
   if (m.from === myKey) return { ok: false, why: 'fromMe' };
   if (!Number.isSafeInteger(m.ts) || m.ts > now + MAX_SKEW_MS || m.ts < now - MAX_AGE_MS) return { ok: false, why: 'time' };
-  if (bodyProblem(m.body)) return { ok: false, why: 'body' };
+  if (bodyProblem(m.body, m.k)) return { ok: false, why: 'body' };
+  if (!['dm', 'gm', 'ack'].includes(m.k) && parseBody(m.k, m.body) == null) return { ok: false, why: 'body' };
   if (m.k === 'ack' && !isMsgId(m.body)) return { ok: false, why: 'body' };
   if (seen(m.from, m.id)) return { ok: false, why: 'seen' };
   return { ok: true, msg: m };

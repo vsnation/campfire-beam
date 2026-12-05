@@ -27,13 +27,25 @@ import { displayText, BODY_MAX_CHARS } from '../lib/chat_proto.js';
 import { t, tk, dateLocale } from '../lib/i18n.js';
 import { exportChatsSheet, pickChatsFile } from './chat_backup_ui.js';
 import { groupAvatar, inviteRow, createGroupSheet, findGroupsSheet } from './chat_groups_ui.js';
+import { richParts, richKey, messageMenu, onHold, replyBar, attachButton, voiceButton, formatText, swipeToReply, composerKeys, doubleTapReact, jumpTo, parseTip, startTip, forgetMedia } from './chat_rich_ui.js';
 
 const POLL_MS = 5000;
 const QUOTE_DEBOUNCE_MS = 400;
 const TX_POLL_MS = 5000;
 
+// On lock or wallet switch: this wallet's chat service, decoded media and a tip in progress are dropped, so the
+// next wallet opened on this device starts with none of them.
+function forgetChatState(app) {
+  forgetChat();
+  forgetMedia();
+  app.chatTip = null;
+}
+
 export function chatOf(app) {
-  if (app.lockHooks && !app.lockHooks.has(forgetChat)) app.lockHooks.add(forgetChat);
+  if (app.lockHooks && !app.chatLockHook) {
+    app.chatLockHook = () => forgetChatState(app);
+    app.lockHooks.add(app.chatLockHook);
+  }
   return chatFor(wallet.session, { vault: async () => chatVaultFor(app) });
 }
 
@@ -151,7 +163,8 @@ export default function messages(app) {
       const texts = {
         idle: t('3 to 32 letters a-z, digits and _'),
         checking: t('Checking {name}…', { name: at(name) }),
-        free: `✓ ${t('{name} is free', { name: at(name) })}`,
+        // "available", never "free": the name is not taken, and it costs BEAM.
+        free: `✓ ${t('{name} is available', { name: at(name) })}`,
         taken: `✗ ${t('{name} is taken', { name: at(name) })}`,
         lookalike: `✗ ${t('{name} looks too much like a name that exists', { name: at(name) })}`,
         bad: t('A name is 3 to 32 letters a-z, digits and _, starting with a letter.'),
@@ -467,6 +480,7 @@ export function chatThread(app, params = {}) {
   // position survives the 5-second beat.
   const drawn = new Map(); // key -> element
   let lastKeys = '';
+  let lastMsg = null;
 
   async function render() {
     let msgs;
@@ -491,8 +505,9 @@ export function chatThread(app, params = {}) {
       const joinsPrev = prev && prev.dir === m.dir && m.ts - prev.ts < GROUP_MS && dayLabel(prev.ts) === d;
       const joinsNext = next && next.dir === m.dir && next.ts - m.ts < GROUP_MS && dayLabel(next.ts) === d;
       const pos = joinsPrev ? (joinsNext ? 'mid' : 'last') : joinsNext ? 'first' : 'solo';
-      nodes.push([`m:${m.id}:${m.state || ''}:${pos}`, () => bubble(m, pos)]);
+      nodes.push([`m:${m.id}:${m.state || ''}:${pos}:${richKey(m)}`, () => bubble(m, pos, msgs)]);
     });
+    lastMsg = msgs[msgs.length - 1] || null;
     const keys = nodes.map((n) => n[0]).join('|');
     if (keys === lastKeys) return;
     lastKeys = keys;
@@ -524,8 +539,9 @@ export function chatThread(app, params = {}) {
     );
   }
 
-  function bubble(m, pos) {
+  function bubble(m, pos, msgs = []) {
     const time = new Date(m.ts).toLocaleTimeString(dateLocale(), { hour: '2-digit', minute: '2-digit' });
+    const rich = richParts(chat, pk, m, msgs, { nameOf: () => (peer ? at(peer.name) : ''), refresh: () => ((lastKeys = ''), render()) });
     // An imported message (brought in from a chats file) is never sent again from here.
     const failed = m.dir === 'out' && m.state === 'failed' && !m.imported;
     // Brought in from a chats file: marked, so a file cannot pass its messages off as ones that arrived here.
@@ -533,12 +549,36 @@ export function chatThread(app, params = {}) {
     const meta = h('span', { class: 'meta' }, fromFile, h('span', { text: time }), m.dir === 'out' ? h('span', { class: `tick ${m.state || ''}`, title: t(TICK_WORDS[m.state] || TICK_WORDS.sent), 'aria-label': t(TICK_WORDS[m.state] || TICK_WORDS.sent) }, icon(TICKS[m.state] || 'check')) : null);
     const text = displayText(m.body);
     const onlyEmoji = /^\p{Extended_Pictographic}(‍?\p{Extended_Pictographic}|️|\p{Emoji_Modifier})*$/u.test(text) && [...text].length <= 6;
-    return h(
+    const el = h(
       'div',
-      { class: `bubble ${m.dir} ${pos}${failed ? ' failed' : ''}${onlyEmoji ? ' emoji' : ''}${m.imported ? ' imported' : ''}`, 'data-testid': 'chat-msg', 'data-dir': m.dir, 'data-state': m.state || '' },
-      h('div', { class: 'text' }, text, meta),
-      failed ? h('button', { class: 'retry', type: 'button', 'data-testid': 'chat-retry', onclick: () => send(m.body, m.id) }, icon('refresh'), t('Not sent. Try again')) : null,
+      { class: `bubble ${m.dir} ${pos}${failed ? ' failed' : ''}${onlyEmoji && !rich.media && !rich.quote ? ' emoji' : ''}${m.imported ? ' imported' : ''}${rich.media ? ' has-media' : ''}`, 'data-testid': 'chat-msg', 'data-dir': m.dir, 'data-state': m.state || '' },
+      rich.quote,
+      rich.media,
+      text || !rich.media ? h('div', { class: 'text' }, ...formatText(text), meta) : h('div', { class: 'text media-meta' }, meta),
+      // A text message is sent again as it was; anything else is sent again from the composer.
+      failed && !m.file && !m.poll && !m.tip ? h('button', { class: 'retry', type: 'button', 'data-testid': 'chat-retry', onclick: () => send(m.body, m.id) }, icon('refresh'), t('Not sent. Try again')) : null,
+      rich.reacts,
     );
+    const again = () => ((lastKeys = ''), render());
+    el.dataset.msgId = m.id;
+    onHold(el, () => messageMenu(chat, pk, m, { onReply: startReply, refresh: again }));
+    swipeToReply(el, () => startReply(m));
+    doubleTapReact(el, chat, pk, m, again);
+    if (rich.quote) {
+      rich.quote.onclick = () => {
+        jumpTo(list, m.re);
+      };
+    }
+    return el;
+  }
+
+  // Replying: the bar above the composer; the next message (or photo, file, voice) answers it.
+  let replyTo = null;
+  const replySlot = h('div', { class: 'reply-slot' });
+  function startReply(m) {
+    replyTo = m;
+    put(replySlot, replyBar(m, () => (peer ? at(peer.name) : ''), () => startReply(null)));
+    if (m) box.focus();
   }
 
   function scrollDown() {
@@ -548,11 +588,24 @@ export function chatThread(app, params = {}) {
   async function send(text, id = undefined) {
     const body = text != null ? text : box.value.trim();
     if (!body) return;
+    // "/tip 2.5": not a message. The wallet's Send review asks for approval; nothing is paid from here.
+    const tip = text == null ? parseTip(body) : null;
+    if (tip) {
+      if (tip.name && peer && tip.name !== peer.name) return toast(t('In this chat a tip goes to {name}: write /tip and the amount.', { name: at(peer.name) }));
+      if (!peer || !peer.addr) return toast(t('This person no longer has a name, so messages cannot reach them.'));
+      const re = replyTo ? replyTo.id : null;
+      startReply(null);
+      box.value = '';
+      grow();
+      return startTip(app, pk, peer, tip.amount, tip.aid, re);
+    }
     if (text == null) {
       box.value = '';
       grow();
     }
-    const p = chat.send(pk, body, id ? { id } : {});
+    const re = replyTo && text == null ? replyTo.id : null;
+    if (re) startReply(null);
+    const p = re ? chat.post(pk, { text: body, re }) : chat.send(pk, body, id ? { id } : {});
     setTimeout(() => render().then(scrollDown), 50);
     try {
       await p;
@@ -601,8 +654,21 @@ export function chatThread(app, params = {}) {
     })
     .catch(() => {});
 
-  const composerIn = h('div', { class: 'chat-composer-in' }, box, sendBtn);
-  const composer = h('div', { class: 'chat-composer' }, composerIn);
+  const composerIn = h('div', { class: 'chat-composer-in' });
+  const helpers = { getReply: () => replyTo, clearReply: () => startReply(null), refresh: () => render().then(scrollDown), slot: composerIn };
+  const attach = attachButton(app, chat, pk, { ...helpers, person: () => (peer && peer.addr ? peer : null) });
+  const mic = voiceButton(chat, pk, helpers);
+  // The microphone while the box is empty, the send arrow once something is typed (as messengers do).
+  const swapSend = () => {
+    const typed = Boolean(box.value.trim());
+    sendBtn.classList.toggle('hidden', !typed);
+    mic.classList.toggle('hidden', typed);
+  };
+  box.addEventListener('input', swapSend);
+  composerKeys(box, { getReply: () => replyTo, setReply: startReply, lastMessage: () => lastMsg, onChange: () => (grow(), swapSend()) });
+  put(composerIn, attach, box, sendBtn, mic);
+  swapSend();
+  const composer = h('div', { class: 'chat-composer' }, replySlot, composerIn);
 
   // Blocked: their messages are dropped unread and get no delivery note; the bar says so, with the way back.
   let blocked = false;
@@ -612,7 +678,7 @@ export function chatThread(app, params = {}) {
         composer,
         h('div', { class: 'chat-blocked', 'data-testid': 'chat-blocked' }, h('span', { text: t('You blocked {name}.', { name: peer ? at(peer.name) : '' }) }), h('button', { class: 'btn btn-text btn-small', type: 'button', onclick: () => setBlocked(false) }, t('Unblock'))),
       );
-    } else put(composer, composerIn);
+    } else put(composer, replySlot, composerIn);
   }
   async function setBlocked(on) {
     try {

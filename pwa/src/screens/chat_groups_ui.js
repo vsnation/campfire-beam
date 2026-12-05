@@ -13,6 +13,7 @@ import { cleanName, nameProblem, groupNameProblem, GROUP_ROLE, GROUP_NAME_MAX } 
 import { displayText, BODY_MAX_CHARS, groupTo } from '../lib/chat_proto.js';
 import { t, dateLocale } from '../lib/i18n.js';
 import { chatOf, why, at, avatar, poller, dayLabel, TICKS, TICK_WORDS, GROUP_MS } from './messages.js';
+import { richParts, richKey, messageMenu, onHold, replyBar, attachButton, voiceButton, formatText, swipeToReply, composerKeys, doubleTapReact, jumpTo, parseTip, startTip } from './chat_rich_ui.js';
 
 // A new group's room: every message goes to each member's address, so a large group makes each message slow
 // to send. The contract allows 500; a group can be enlarged later by its admins.
@@ -170,6 +171,7 @@ export function groupThread(app, params = {}) {
   };
   const drawn = new Map();
   let lastKeys = '';
+  let lastMsg = null;
 
   async function render() {
     let msgs;
@@ -193,8 +195,9 @@ export function groupThread(app, params = {}) {
       const joinsPrev = same(msgs[i - 1], m);
       const joinsNext = same(m, msgs[i + 1]);
       const pos = joinsPrev ? (joinsNext ? 'mid' : 'last') : joinsNext ? 'first' : 'solo';
-      nodes.push([`m:${m.dir}:${m.from || ''}:${m.id}:${m.state || ''}:${pos}:${nameOf(m.from) || ''}`, () => bubble(m, pos)]);
+      nodes.push([`m:${m.dir}:${m.from || ''}:${m.id}:${m.state || ''}:${pos}:${nameOf(m.from) || (view ? '-' : '')}:${richKey(m)}`, () => bubble(m, pos, msgs)]);
     });
+    lastMsg = msgs[msgs.length - 1] || null;
     const keys = nodes.map((n) => n[0]).join('|');
     if (keys === lastKeys) return;
     lastKeys = keys;
@@ -212,31 +215,72 @@ export function groupThread(app, params = {}) {
     if (nearBottom) window.scrollTo(0, document.documentElement.scrollHeight);
   }
 
-  function bubble(m, pos) {
+  function bubble(m, pos, msgs = []) {
     const time = new Date(m.ts).toLocaleTimeString(dateLocale(), { hour: '2-digit', minute: '2-digit' });
+    const rich = richParts(chat, key, m, msgs, { nameOf: (pk) => (nameOf(pk) ? at(nameOf(pk)) : ''), refresh: () => ((lastKeys = ''), render()) });
     const failed = m.dir === 'out' && m.state === 'failed' && !m.imported;
     const fromFile = m.imported ? h('span', { class: 'from-file', title: t('Brought in from a file'), 'aria-label': t('Brought in from a file'), 'data-testid': 'chat-imported' }, icon('file')) : null;
     // In a group there are no delivery ticks (a note from every member would tell everyone when each reads).
     const tick = m.dir === 'out' && m.state !== 'delivered' ? h('span', { class: `tick ${m.state || ''}`, title: t(TICK_WORDS[m.state] || TICK_WORDS.sent), 'aria-label': t(TICK_WORDS[m.state] || TICK_WORDS.sent) }, icon(TICKS[m.state] || 'check')) : null;
     const meta = h('span', { class: 'meta' }, fromFile, h('span', { text: time }), tick);
-    const sender = m.dir === 'in' && (pos === 'first' || pos === 'solo') ? h('div', { class: 'sender', 'data-hue': avatar(nameOf(m.from) || m.from || '').dataset.hue, 'data-testid': 'chat-sender', text: nameOf(m.from) ? at(nameOf(m.from)) : t('A former member') }) : null;
-    return h(
+    const sender = m.dir === 'in' && (pos === 'first' || pos === 'solo') ? h('div', { class: 'sender', 'data-hue': avatar(nameOf(m.from) || m.from || '').dataset.hue, 'data-testid': 'chat-sender', text: nameOf(m.from) ? at(nameOf(m.from)) : view ? t('A former member') : '…' }) : null;
+    const text = displayText(m.body);
+    const el = h(
       'div',
-      { class: `bubble ${m.dir} ${pos}${failed ? ' failed' : ''}${m.imported ? ' imported' : ''}`, 'data-testid': 'chat-msg', 'data-dir': m.dir, 'data-state': m.state || '' },
+      { class: `bubble ${m.dir} ${pos}${failed ? ' failed' : ''}${m.imported ? ' imported' : ''}${rich.media ? ' has-media' : ''}`, 'data-testid': 'chat-msg', 'data-dir': m.dir, 'data-state': m.state || '' },
       sender,
-      h('div', { class: 'text' }, displayText(m.body), meta),
-      failed ? h('button', { class: 'retry', type: 'button', 'data-testid': 'chat-retry', onclick: () => send(m.body, m.id) }, icon('refresh'), t('Not sent to everyone. Try again')) : null,
+      rich.quote,
+      rich.media,
+      text || !rich.media ? h('div', { class: 'text' }, ...formatText(text), meta) : h('div', { class: 'text media-meta' }, meta),
+      failed && !m.file && !m.poll ? h('button', { class: 'retry', type: 'button', 'data-testid': 'chat-retry', onclick: () => send(m.body, m.id) }, icon('refresh'), t('Not sent to everyone. Try again')) : null,
+      rich.reacts,
     );
+    const again = () => ((lastKeys = ''), render());
+    el.dataset.msgId = m.id;
+    onHold(el, () => messageMenu(chat, key, m, { onReply: startReply, refresh: again }));
+    swipeToReply(el, () => startReply(m));
+    doubleTapReact(el, chat, key, m, again);
+    if (rich.quote) {
+      rich.quote.onclick = () => {
+        jumpTo(list, m.re);
+      };
+    }
+    return el;
+  }
+
+  let replyTo = null;
+  const replySlot = h('div', { class: 'reply-slot' });
+  function startReply(m) {
+    replyTo = m;
+    put(replySlot, replyBar(m, (pk) => (nameOf(pk) ? at(nameOf(pk)) : ''), () => startReply(null)));
+    if (m) box.focus();
   }
 
   async function send(text, id = undefined) {
     const body = text != null ? text : box.value.trim();
     if (!body) return;
+    // "/tip @name 2.5": to a member of this group, through the wallet's Send review (approval and password).
+    const tip = text == null ? parseTip(body) : null;
+    if (tip) {
+      // Who gets it: the @username written, or else whoever wrote the message this replies to.
+      const to = tip.name ? view && view.members.find((x) => x.name === tip.name) : replyTo && replyTo.dir === 'in' ? view && view.members.find((x) => x.pk === replyTo.from) : null;
+      if (!tip.name && !(replyTo && replyTo.dir === 'in')) return toast(t('In a group, name who gets it (/tip @username amount asset-id), or reply to their message.'));
+      if (!to) return toast(tip.name ? t('{name} is not in this group.', { name: at(tip.name) }) : t('They are not in this group any more.'));
+      const person = await chat.lookupPk(to.pk, true).catch(() => null);
+      if (!person) return toast(t('This person no longer has a name, so messages cannot reach them.'));
+      const re = replyTo ? replyTo.id : null;
+      startReply(null);
+      box.value = '';
+      grow();
+      return startTip(app, key, person, tip.amount, tip.aid, re);
+    }
     if (text == null) {
       box.value = '';
       grow();
     }
-    const p = chat.sendGroup(gid, body, id ? { id } : {});
+    const re = replyTo && text == null ? replyTo.id : null;
+    if (re) startReply(null);
+    const p = re ? chat.post(key, { text: body, re }) : chat.sendGroup(gid, body, id ? { id } : {});
     setTimeout(() => render(), 50);
     try {
       await p;
@@ -262,8 +306,19 @@ export function groupThread(app, params = {}) {
     send();
     box.focus();
   });
-  const composerIn = h('div', { class: 'chat-composer-in' }, box, sendBtn);
-  const composer = h('div', { class: 'chat-composer' }, composerIn);
+  const composerIn = h('div', { class: 'chat-composer-in' });
+  const helpers = { getReply: () => replyTo, clearReply: () => startReply(null), refresh: () => render(), slot: composerIn };
+  const mic = voiceButton(chat, key, helpers);
+  const swapSend = () => {
+    const typed = Boolean(box.value.trim());
+    sendBtn.classList.toggle('hidden', !typed);
+    mic.classList.toggle('hidden', typed);
+  };
+  box.addEventListener('input', swapSend);
+  composerKeys(box, { getReply: () => replyTo, setReply: startReply, lastMessage: () => lastMsg, onChange: () => (grow(), swapSend()) });
+  put(composerIn, attachButton(app, chat, key, helpers), box, sendBtn, mic);
+  swapSend();
+  const composer = h('div', { class: 'chat-composer' }, replySlot, composerIn);
 
   async function load(fresh = false) {
     try {

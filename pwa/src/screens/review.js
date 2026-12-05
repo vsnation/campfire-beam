@@ -53,6 +53,13 @@ export default function review(app, p) {
     try {
       const txId = await wallet.send({ address: p.address, amount: p.amount, assetId: p.assetId, mode, comment: note });
       app.sendDraft = null;
+      // Started from a chat (/tip or "Send BEAM"): the chat shows it too, once the payment has gone. Only the asset
+      // and the address the chat opened Send with; the payment itself is this screen's, approved as any other.
+      const tip = app.chatTip;
+      app.chatTip = null;
+      if (tip && tip.addr === p.address && Number(p.assetId) === tip.aid) {
+        import('./messages.js').then(({ chatOf }) => chatOf(app).post(tip.conv, { tip: { amount: String(p.amount), aid: tip.aid, txId }, ...(tip.re ? { re: tip.re } : {}) })).catch(() => {});
+      }
       app.go('txStatus', { txId, amount: p.amount, fee: p.fee, assetId: p.assetId, address: p.address, mustBeOnline: mode.receiverMustBeOnline }, { replace: true });
     } catch (e) {
       cta.disabled = false;
