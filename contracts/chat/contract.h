@@ -281,7 +281,8 @@ namespace PwaChat
         if (cp == 0x2800) return true;                                  // blank braille
         if (cp >= 0xfe00 && cp <= 0xfe0f) return true;                  // variation selectors
         if (cp == 0xfeff) return true;                                  // BOM
-        if (cp >= 0xfff9 && cp <= 0xfffb) return true;                  // interlinear annotation
+        if (cp >= 0xfff0 && cp <= 0xfffb) return true;                  // unassigned specials, interlinear annotation
+        if (cp >= 0x1bca0 && cp <= 0x1bca3) return true;                // shorthand format controls
         if (cp >= 0x1d173 && cp <= 0x1d17a) return true;                // musical formatting
         if (cp >= 0xe0000 && cp <= 0xe0fff) return true;                // tags, variation selectors supplement
         return false;

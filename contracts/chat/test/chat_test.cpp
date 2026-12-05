@@ -299,11 +299,11 @@ struct Wallet
         return to_hex(b, sizeof(b));
     }
 
-    // as the wallet prints it: leading zero bytes of the channel dropped
+    // as the wallet prints it (EncodeToHex / SkipLeadingZeroes): leading zero DIGITS dropped, often an odd count
     std::string ShortHex() const
     {
         size_t i = 0;
-        while (i < 12 && m_AddrHex.compare(i, 2, "00") == 0) i += 2;
+        while (i + 1 < m_AddrHex.size() && m_AddrHex[i] == '0') i++;
         return m_AddrHex.substr(i);
     }
 
@@ -561,7 +561,7 @@ void Proc::TestAll()
         Args(man, m_cidChat, "user", "register");
         man.m_Args["name"] = szName;
         man.m_Args["display"] = Hex(szDisplay);
-        man.m_Args["addr"] = u.m_AddrHex;
+        man.m_Args["addr"] = u.ShortHex(); // exactly as the wallet API prints it
         if (!man.Call())
             return false;
         if (man.HasError())
@@ -791,6 +791,23 @@ void Proc::TestAll()
         for (int i = 0; i < 16; i++) disp += "\xF0\x9F\x98\x80";
         verify_test(disp.size() == s_DisplayMax);
         verify_test(Register(q, "qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq", disp.c_str(), true));
+    }
+    {
+        // an address whose printed form has an odd number of digits (3 in 4 wallets): read and printed back the same
+        Wallet o;
+        do o.Init(m_cidChat, 0); while (!(o.ShortHex().size() & 1));
+        verify_test(Register(o, "oddy", "", true));
+        man.m_pPKdf = o.m_pKdf;
+        Args(man, m_cidChat, "user", "whois_addr");
+        man.m_Args["addr"] = o.ShortHex();
+        verify_test(man.Call() && man.GetNum("found") == 1 && man.Get("name") == "oddy");
+        man.m_Args["addr"] = o.m_AddrHex; // the full 80 digits mean the same address
+        verify_test(man.Call() && man.GetNum("found") == 1);
+        man.m_Args["addr"] = o.ShortHex() + "g";
+        verify_test(man.Call() && man.HasError());
+        Args(man, m_cidChat, "user", "view_name");
+        man.m_Args["name"] = "oddy";
+        verify_test(man.Call() && man.Get("addr") == o.ShortHex()); // compares equal to the wallet's own text
     }
 
     // the plan goes stale if someone trades first: the whole transaction fails, nothing is lost
@@ -1072,6 +1089,29 @@ void Proc::TestAll()
         verify_test(!HasChat(ok));
         verify_test(AppCall(g2, "join", GO, true));             // open group, not banned: back in
         verify_test(!AppCall(g2, "accept_creator", GO, false)); // but the old offer is gone
+        // the costliest paths: the member holding the offer leaves; the member holding the offer is banned
+        auto OfferTo = [&](const Wallet& w) { return [&, pw = &w] { GO(); man.set_ArgBlob("target", Blob(&pw->m_Pk, sizeof(pw->m_Pk))); }; };
+        verify_test(AppCall(c, "offer_creator", OfferTo(g2), true));
+        verify_test(AppCall(g2, "leave", GO, true));
+        verify_test(!HasChat(ok));
+        verify_test(AppCall(g2, "join", GO, true));
+        verify_test(AppCall(c, "offer_creator", OfferTo(g2), true));
+        verify_test(AppCall(c, "remove", [&] { OfferTo(g2)(); man.m_Args["ban"] = "1"; }, true));
+        verify_test(!HasChat(ok));
+        verify_test(AppCall(c, "unban", OfferTo(g2), true));
+
+        // an invite outliving its group is shown, flagged, and its holder can clear it
+        std::string gidTmp;
+        verify_test(AppCall(g2, "create_group", [&] { man.m_Args["nonce"] = "99"; man.m_Args["gname"] = Hex("tmp"); man.m_Args["max_members"] = "5"; }, true));
+        gidTmp = man.Get("gid");
+        verify_test(AppCall(g2, "invite", [&] { man.m_Args["gid"] = gidTmp; man.set_ArgBlob("target", Blob(&d.m_Pk, sizeof(d.m_Pk))); }, true));
+        verify_test(AppCall(g2, "delete_group", [&] { man.m_Args["gid"] = gidTmp; }, true));
+        man.m_pPKdf = d.m_pKdf;
+        Args(man, m_cidChat, "user", "my_invites");
+        verify_test(man.Call() && man.m_Last.find(gidTmp) != std::string::npos && man.m_Last.find("\"deleted\": 1") != std::string::npos);
+        verify_test(AppCall(d, "uninvite", [&] { man.m_Args["gid"] = gidTmp; }, true));
+        Args(man, m_cidChat, "user", "my_invites");
+        verify_test(man.Call() && man.m_Last.find(gidTmp) == std::string::npos);
     }
     {
         Wallet x;

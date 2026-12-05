@@ -29,8 +29,8 @@ namespace
     const uint32_t s_ChargeInvite = 135000;
     const uint32_t s_ChargeUninvite = 90000;
     const uint32_t s_ChargeJoin = 250000;
-    const uint32_t s_ChargeLeave = 185000;
-    const uint32_t s_ChargeRemove = 235000;
+    const uint32_t s_ChargeLeave = 215000;
+    const uint32_t s_ChargeRemove = 270000;
     const uint32_t s_ChargeUnban = 90000;
     const uint32_t s_ChargeSetRole = 90000;
     const uint32_t s_ChargeOffer = 95000;
@@ -122,26 +122,50 @@ namespace
         return IsValidName(t);
     }
 
-    // An SBBS address as the wallet API prints it (hex of a WalletID, leading zero bytes dropped).
+    int HexDigit(char c)
+    {
+        if (c >= '0' && c <= '9') return c - '0';
+        if (c >= 'a' && c <= 'f') return c - 'a' + 10;
+        if (c >= 'A' && c <= 'F') return c - 'A' + 10;
+        return -1;
+    }
+
+    // An SBBS address as the wallet API prints it: hex of the 40-byte WalletID with its leading zero DIGITS
+    // dropped (EncodeToHex / SkipLeadingZeroes), so often an odd number of digits. Read as the wallet's own
+    // from_hex reads it: right-aligned, every character a hex digit, nothing cut.
     bool GetAddr(const char* szName, Addr& a)
     {
         Env::Memset(&a, 0, sizeof(a));
-        uint8_t buf[sizeof(Addr) + 1];
-        int32_t len = HexBytes(szName);
-        if (len <= 0 || (uint32_t) len > sizeof(Addr))
+        char sz[sizeof(Addr) * 2 + 2];
+        uint32_t t = Env::DocGetText(szName, sz, sizeof(sz)); // with the terminator
+        if (t <= 1 || t > sizeof(Addr) * 2 + 1)
             return false;
-        if (!GetHexExact(szName, buf, (uint32_t) len))
-            return false;
-        Env::Memcpy(a.m_p + sizeof(Addr) - len, buf, len);
+        uint32_t n = t - 1;
+        for (uint32_t i = 0; i < n; i++)
+        {
+            int d = HexDigit(sz[n - 1 - i]); // from the last digit
+            if (d < 0)
+                return false;
+            uint8_t& b = a.m_p[sizeof(Addr) - 1 - i / 2];
+            b |= (i & 1) ? (uint8_t) (d << 4) : (uint8_t) d;
+        }
         return IsValidAddrShape(a);
     }
 
+    // as the wallet prints it, so the text compares equal to the wallet's own
     void AddAddr(const char* sz, const Addr& a)
     {
-        // as the wallet prints it: without the leading zero bytes of the channel
-        uint32_t i = 0;
-        while (i < 6 && !a.m_p[i]) i++;
-        Env::DocAddBlob(sz, a.m_p + i, sizeof(Addr) - i);
+        static const char s_Hex[] = "0123456789abcdef";
+        char buf[sizeof(Addr) * 2 + 1];
+        for (uint32_t i = 0; i < sizeof(Addr); i++)
+        {
+            buf[2 * i] = s_Hex[a.m_p[i] >> 4];
+            buf[2 * i + 1] = s_Hex[a.m_p[i] & 15];
+        }
+        buf[sizeof(buf) - 1] = 0;
+        uint32_t k = 0;
+        while (k + 1 < sizeof(buf) - 1 && buf[k] == '0') k++; // leave at least one digit
+        Env::DocAddText(sz, buf + k);
     }
 
     template <uint32_t n>
@@ -686,7 +710,8 @@ static void OnUpdateProfile(const ContractID& cid)
     if (!ReadVar(cid, nk, p))
         return OnError("this wallet has no name");
 
-    if (HexBytes("addr"))
+    char szAddr0[2];
+    if (Env::DocGetText("addr", szAddr0, sizeof(szAddr0)) > 1)
     {
         if (!GetAddr("addr", arg.m_Addr))
             return OnError("addr: an SBBS address");
@@ -845,7 +870,9 @@ static void ListMine(const ContractID& cid, const PubKey& pk, const char* szArr,
         GroupKey gk;
         gk.m_Gid = key.m_KeyInContract.m_Gid;
         Group g;
-        if (!ReadVar(cid, gk, g) || g.m_Deleted)
+        if (!ReadVar(cid, gk, g))
+            continue;
+        if (g.m_Deleted && !bInvites)
             continue;
         if (bInvites)
         {
@@ -857,6 +884,9 @@ static void ListMine(const ContractID& cid, const PubKey& pk, const char* szArr,
                 continue;
             Env::DocGroup gr("");
             AddGroup(gk.m_Gid, g);
+            // an invite outliving its group: shown, so the person can clear it (uninvite needs no group)
+            if (g.m_Deleted)
+                Env::DocAddNum("deleted", 1u);
             Env::DocAddBlob_T("by", inv.m_By);
             AddMemberName(cid, inv.m_By, "by_name");
         }
