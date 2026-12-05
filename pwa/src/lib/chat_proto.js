@@ -11,6 +11,10 @@
 //   SHA-256, so a message cannot be re-addressed, re-dated, edited or replayed into another deployment;
 // - the receiver accepts only messages to its own key, from a key that holds an @name now, inside the
 //   time window, not seen before (sender key + id), with a valid signature (verify_signature);
+// - a group message (kind 'gm') is signed once, with the group in place of the receiver ("to" is "g" + the
+//   group id), and the same signed message goes to every member's address: it cannot be replayed into a
+//   chat or another group, and the receiver accepts it only from a key that is a member of that group now
+//   (the chat contract's member list), while it is a member itself;
 // - the "sender" SBBS reports is ignored. Each message goes out with a fresh random one: the receiving
 //   wallet keeps one message per (sender's second, sender field) and drops the rest silently, so a fixed
 //   field would lose two messages sent in the same second, and a forger could block someone's next
@@ -19,7 +23,7 @@
 // i18n-ignore-file: a wire format; refusals are codes for the caller, never shown as they are
 
 export const PROTO = 1;
-export const KINDS = Object.freeze(['dm', 'ack']);
+export const KINDS = Object.freeze(['dm', 'ack', 'gm']);
 
 /** Longest message text, in characters (code points). */
 export const BODY_MAX_CHARS = 4000;
@@ -49,6 +53,12 @@ export function sigDecodable(sig) {
 const enc = new TextEncoder();
 
 export const isKey = (s) => typeof s === 'string' && KEY_RE.test(s);
+const GROUP_RE = /^g[0-9a-f]{64}$/;
+/** A group's "to": "g" + its 32-byte id in hex. */
+export const isGroupTo = (s) => typeof s === 'string' && GROUP_RE.test(s);
+export const groupTo = (gid) => `g${gid}`;
+/** A conversation's key in the vault: the other person's key, or a group's "g" + id. */
+export const isConvKey = (s) => isKey(s) || isGroupTo(s);
 export const isMsgId = (s) => typeof s === 'string' && ID_RE.test(s);
 
 function hex(bytes) {
@@ -89,7 +99,8 @@ export async function signedText({ cid, k, from, to, id, ts, body }) {
 export function draft({ cid, k = 'dm', from, to, body, ts = Date.now(), id = newMsgId() }) {
   if (!CID_RE.test(cid)) throw new TypeError('cid');
   if (!KINDS.includes(k)) throw new TypeError('kind');
-  if (!isKey(from) || !isKey(to)) throw new TypeError('key');
+  if (!isKey(from)) throw new TypeError('key');
+  if (k === 'gm' ? !isGroupTo(to) : !isKey(to)) throw new TypeError('key');
   if (from === to) throw new TypeError('self');
   if (!isMsgId(id)) throw new TypeError('id');
   if (!Number.isSafeInteger(ts) || ts <= 0) throw new TypeError('ts');
@@ -116,8 +127,11 @@ export function precheck(raw, { myKey, now = Date.now(), seen = () => false }) {
   const want = ['pwachat', 'k', 'id', 'from', 'to', 'ts', 'body', 'sig'];
   if (keys.length !== want.length || !want.every((x) => keys.includes(x))) return { ok: false, why: 'shape' };
   if (!KINDS.includes(m.k)) return { ok: false, why: 'kind' };
-  if (!isMsgId(m.id) || !isKey(m.from) || !isKey(m.to) || !sigDecodable(m.sig)) return { ok: false, why: 'shape' };
-  if (m.to !== myKey) return { ok: false, why: 'notForMe' };
+  if (!isMsgId(m.id) || !isKey(m.from) || !sigDecodable(m.sig)) return { ok: false, why: 'shape' };
+  // A group message is "to" its group (who is in it is checked against the contract after this); any other
+  // kind is to this wallet's own key.
+  if (m.k === 'gm' ? !isGroupTo(m.to) : !isKey(m.to)) return { ok: false, why: 'shape' };
+  if (m.k !== 'gm' && m.to !== myKey) return { ok: false, why: 'notForMe' };
   if (m.from === myKey) return { ok: false, why: 'fromMe' };
   if (!Number.isSafeInteger(m.ts) || m.ts > now + MAX_SKEW_MS || m.ts < now - MAX_AGE_MS) return { ok: false, why: 'time' };
   if (bodyProblem(m.body)) return { ok: false, why: 'body' };

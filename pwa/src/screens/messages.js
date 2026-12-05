@@ -26,6 +26,7 @@ import { chatVaultFor } from '../lib/chat_vault.js';
 import { displayText, BODY_MAX_CHARS } from '../lib/chat_proto.js';
 import { t, tk, dateLocale } from '../lib/i18n.js';
 import { exportChatsSheet, pickChatsFile } from './chat_backup_ui.js';
+import { groupAvatar, inviteRow, createGroupSheet, findGroupsSheet } from './chat_groups_ui.js';
 
 const POLL_MS = 5000;
 const QUOTE_DEBOUNCE_MS = 400;
@@ -37,25 +38,25 @@ export function chatOf(app) {
 }
 
 /** A ChatError (or any error) in words, never blaming the person. */
-function why(e) {
+export function why(e) {
   if (e && e.code === 'rejected') return t('Cancelled. Nothing was sent.');
   if (e && (e.code === 'wrong_secret' || e.code === 'malformed' || e.code === 'weak')) return t('Your messages on this device could not be opened, so they were left exactly as they are. Lock and unlock the wallet, then try again.');
   return (e && e.message) || t('Something went wrong. Try again.');
 }
 
-const at = (name) => `@${name}`;
+export const at = (name) => `@${name}`;
 const beam = (g) => `${formatAmount(g, { maxDecimals: 2, minDecimals: 2 })} BEAM`;
 const beamExact = (g) => `${formatAmount(g)} BEAM`;
 
 /** A round badge with the name's first letter, its colour fixed by the name, so a person looks the same everywhere. */
-function avatar(name, size = '') {
+export function avatar(name, size = '') {
   let hash = 0;
   for (const c of String(name || '')) hash = (hash * 31 + c.codePointAt(0)) >>> 0;
   return h('span', { class: `avatar ${size}`, 'aria-hidden': 'true', 'data-hue': String(hash % 8), text: (name || '?').slice(0, 1).toUpperCase() });
 }
 
 /** Polls for new messages while `alive()`, paused while the page is hidden; returns stop(). */
-function poller(app, alive, onNew) {
+export function poller(app, alive, onNew) {
   let timer = null;
   let stopped = false;
   const chat = chatOf(app);
@@ -291,18 +292,24 @@ export default function messages(app) {
   async function renderList() {
     let convs;
     let where = 'ok';
+    let invites = [];
+    let groups = [];
     try {
-      [convs, where] = await Promise.all([chat.conversations(), chat.addressState().catch(() => 'ok')]);
+      [convs, where, invites, groups] = await Promise.all([chat.conversations(), chat.addressState().catch(() => 'ok'), chat.myInvites().catch(() => []), chat.myGroups().catch(() => [])]);
     } catch (e) {
       return put(body, notice('error', why(e)), secondary(t('Try again'), load));
     }
     if (!alive) return;
+    // Groups this wallet is in but has no messages from yet: listed too, so a new group is not out of sight.
+    const have = new Set(convs.map((c) => c.pk));
+    for (const g of groups) if (!have.has(`g${g.gid}`)) convs.push({ pk: `g${g.gid}`, gid: g.gid, group: true, name: g.name, lastTs: 0, lastText: '', lastDir: 'in', unread: 0 });
     // Who you are here: a slim line above the chats, not a card, so it never reads as a conversation.
     const head = h('div', { class: 'me-card', 'data-testid': 'chat-me' }, avatar(me.profile.name), h('div', { class: 'main' }, h('div', { class: 't', text: at(me.profile.name) }), h('div', { class: 's' }, icon('lock'), h('span', { text: t('Only the person you write to can read it.') }))));
     const moved =
       where === 'elsewhere'
         ? notice('warn', h('strong', { text: `${t('Messages to {name} go to another device.', { name: at(me.profile.name) })} ` }), h('button', { class: 'btn btn-text btn-small inline', type: 'button', 'data-testid': 'chat-move-here', onclick: () => moveHere() }, t('Get them here')))
         : null;
+    const invitesCard = invites.length ? [h('h3', { class: 'section-title', text: t('Invites') }), h('div', { class: 'card list', 'data-testid': 'group-invites' }, ...invites.map((inv) => inviteRow(app, inv)))] : [];
     const list = convs.length
       ? h('div', { class: 'card list', 'data-testid': 'chat-list' }, ...convs.map((c) => convRow(c)))
       : h(
@@ -314,7 +321,7 @@ export default function messages(app) {
           // A new device starts with none: the way to bring them over is right here.
           textButton(t('Bring chats from a file'), () => pickChatsFile(app), { 'data-testid': 'chat-empty-import' }),
         );
-    put(body, head, moved, list);
+    put(body, head, moved, ...invitesCard, list);
     // "New chat" appears once there is a name to write with.
     actions.classList.remove('hidden');
   }
@@ -324,13 +331,13 @@ export default function messages(app) {
     const unread = Math.min(c.unread || 0, 99);
     return h(
       'button',
-      { class: `row chat-row${unread ? ' unread' : ''}`, 'data-testid': 'chat-row', 'data-name': c.name || '', onclick: () => app.go('chatThread', { pk: c.pk }) },
-      avatar(c.name),
+      { class: `row chat-row${unread ? ' unread' : ''}${c.group ? ' group' : ''}`, 'data-testid': 'chat-row', 'data-name': c.name || '', 'data-group': c.group ? '1' : '', onclick: () => (c.group ? app.go('groupThread', { gid: c.gid, name: c.name }) : app.go('chatThread', { pk: c.pk })) },
+      c.group ? groupAvatar(c.name) : avatar(c.name),
       h(
         'span',
         { class: 'main' },
-        h('span', { class: 'line' }, h('span', { class: 't', text: c.name ? at(c.name) : t('No name now') }), h('span', { class: 'when', text: listTime(c.lastTs) })),
-        h('span', { class: 'line' }, h('span', { class: 's' }, c.lastDir === 'out' ? h('span', { class: 'you', text: `${t('You')}: ` }) : null, text), c.blocked ? h('span', { class: 'tag', text: t('Blocked') }) : unread ? h('span', { class: 'badge', 'data-testid': 'chat-unread', text: String(unread) }) : null),
+        h('span', { class: 'line' }, h('span', { class: 't', text: c.group ? displayText(c.name || '') : c.name ? at(c.name) : t('No name now') }), h('span', { class: 'when', text: c.lastTs ? listTime(c.lastTs) : '' })),
+        h('span', { class: 'line' }, h('span', { class: 's' }, c.lastDir === 'out' && c.lastTs ? h('span', { class: 'you', text: `${t('You')}: ` }) : null, text || (c.group && !c.lastTs ? t('No messages yet') : '')), c.blocked ? h('span', { class: 'tag', text: t('Blocked') }) : unread ? h('span', { class: 'badge', 'data-testid': 'chat-unread', text: String(unread) }) : null),
       ),
     );
   }
@@ -417,17 +424,23 @@ function openNewChat(app, chat) {
       }, 300);
     });
     focusSoon(input);
-    return [h('h2', { class: 'title', text: t('New chat') }), h('label', { class: 'field' }, h('span', { class: 'at-input' }, h('span', { class: 'at', text: '@' }), input)), out, textButton(t('Cancel'), close)];
+    const groupRows = h(
+      'div',
+      { class: 'card list chat-menu' },
+      h('button', { class: 'row', type: 'button', 'data-testid': 'chat-new-group', onclick: () => (close(), createGroupSheet(app)) }, icon('users'), h('span', { class: 'main' }, h('div', { class: 't', text: t('New group') }), h('div', { class: 's', text: t('Talk with several people at once.') }))),
+      h('button', { class: 'row', type: 'button', 'data-testid': 'chat-find-groups', onclick: () => (close(), findGroupsSheet(app)) }, icon('globe'), h('span', { class: 'main' }, h('div', { class: 't', text: t('Find groups') }), h('div', { class: 's', text: t('Open groups anyone with an @name can join.') }))),
+    );
+    return [h('h2', { class: 'title', text: t('New chat') }), h('label', { class: 'field' }, h('span', { class: 'at-input' }, h('span', { class: 'at', text: '@' }), input)), out, groupRows, textButton(t('Cancel'), close)];
   }, { label: t('New chat') });
 }
 
 // ---------------------------------------------------------------- one conversation
 
 // Ticks as every messenger draws them: a clock while it goes, one tick sent, two delivered, ! not sent.
-const TICKS = { sending: 'clock', sent: 'check', delivered: 'checks', failed: 'alert' };
-const TICK_WORDS = { sending: tk('Sending…'), sent: tk('Sent'), delivered: tk('Delivered'), failed: tk('Not sent') };
+export const TICKS = { sending: 'clock', sent: 'check', delivered: 'checks', failed: 'alert' };
+export const TICK_WORDS = { sending: tk('Sending…'), sent: tk('Sent'), delivered: tk('Delivered'), failed: tk('Not sent') };
 // Messages from one side within this long of each other sit together, one tail for the group.
-const GROUP_MS = 5 * 60000;
+export const GROUP_MS = 5 * 60000;
 
 export function chatThread(app, params = {}) {
   const chat = chatOf(app);
@@ -679,7 +692,7 @@ export function chatThread(app, params = {}) {
 }
 
 /** "Today", "Yesterday", a weekday this week, else the date. */
-function dayLabel(ts) {
+export function dayLabel(ts) {
   const d = new Date(ts);
   const today = new Date();
   const start = (x) => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime();

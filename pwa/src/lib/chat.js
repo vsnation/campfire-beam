@@ -256,6 +256,127 @@ export function checkUpdateTx(raw, { pk, keyHash, addr, display }) {
   return d;
 }
 
+// ---------------------------------------------------------------- groups
+// Who is in a group, its admins, bans and invites live in the chat contract (contracts/chat); messages never
+// do. Every change is a call signed by this wallet's chat key, built by the app shader and checked here to the
+// byte before anyone is asked to approve it. None of them moves money: each costs only its network fee.
+
+export const GROUP_NAME_MAX = 48; // bytes of UTF-8 (contract.h s_GroupNameMax)
+export const GROUP_MEMBERS_MAX = 500;
+export const GROUP_ROLE = Object.freeze({ member: 0, admin: 1, creator: 2 });
+const GID_RE = /^[0-9a-f]{64}$/;
+
+// method number, charge and kernel comment of each group call (contract.h Method::*, app.cpp s_Charge*)
+export const GROUP_CALL = Object.freeze({
+  create: { method: 7, charge: 180000, comment: 'Beam PWA chat: create group', args: 33 + 8 + GROUP_NAME_MAX + 32 + 32 + 4 + 1 }, // i18n-ignore: a kernel comment, never shown
+  update: { method: 8, charge: 140000, comment: 'Beam PWA chat: update group', args: 33 + 32 + GROUP_NAME_MAX + 32 + 32 + 4 + 1 }, // i18n-ignore: a kernel comment, never shown
+  invite: { method: 9, charge: 135000, comment: 'Beam PWA chat: invite', args: 33 + 32 + 33 }, // i18n-ignore: a kernel comment, never shown
+  uninvite: { method: 10, charge: 90000, comment: 'Beam PWA chat: uninvite', args: 33 + 32 + 33 }, // i18n-ignore: a kernel comment, never shown
+  join: { method: 11, charge: 250000, comment: 'Beam PWA chat: join', args: 33 + 32 }, // i18n-ignore: a kernel comment, never shown
+  leave: { method: 12, charge: 215000, comment: 'Beam PWA chat: leave', args: 33 + 32 }, // i18n-ignore: a kernel comment, never shown
+  remove: { method: 13, charge: 270000, comment: 'Beam PWA chat: remove', args: 33 + 32 + 33 + 1 }, // i18n-ignore: a kernel comment, never shown
+  ban: { method: 13, charge: 270000, comment: 'Beam PWA chat: ban', args: 33 + 32 + 33 + 1 }, // i18n-ignore: a kernel comment, never shown
+  unban: { method: 14, charge: 90000, comment: 'Beam PWA chat: unban', args: 33 + 32 + 33 }, // i18n-ignore: a kernel comment, never shown
+  setRole: { method: 15, charge: 90000, comment: 'Beam PWA chat: set role', args: 33 + 32 + 33 + 1 }, // i18n-ignore: a kernel comment, never shown
+  offerCreator: { method: 16, charge: 95000, comment: 'Beam PWA chat: offer group', args: 33 + 32 + 33 }, // i18n-ignore: a kernel comment, never shown
+  acceptCreator: { method: 17, charge: 200000, comment: 'Beam PWA chat: accept group', args: 33 + 32 }, // i18n-ignore: a kernel comment, never shown
+  delete: { method: 18, charge: 205000, comment: 'Beam PWA chat: delete group', args: 33 + 32 }, // i18n-ignore: a kernel comment, never shown
+}); // i18n-ignore: kernel comments, never shown
+
+/** The network fee of one group call (one contract call, no funds moved). */
+export const groupFee = (kind) => entryFee({ argsBytes: GROUP_CALL[kind].args, spendAssets: [], charge: GROUP_CALL[kind].charge });
+
+/** Why `name` cannot be a group name (contract.h IsValidText, non-empty), or null. */
+export function groupNameProblem(name) {
+  if (typeof name !== 'string' || !name.trim()) return 'empty';
+  if (utf8(name).length > GROUP_NAME_MAX) return 'long';
+  if (P.displayText(name) !== name) return 'chars';
+  // eslint-disable-next-line no-control-regex
+  if (/[\u0000-\u001f\u007f]/.test(name)) return 'chars';
+  return null;
+}
+
+export const groupArgs = Object.freeze({
+  list: () => join('list_groups'),
+  view: (gid) => join('view_group', { gid }),
+  mine: () => join('my_groups'),
+  invites: () => join('my_invites'),
+  create: ({ nonce, name, maxMembers, open }) => join('create_group', { nonce: String(nonce), gname: toHex(utf8(name)), max_members: maxMembers, open: open ? 1 : 0 }),
+  update: ({ gid, name, maxMembers, open }) => join('update_group', { gid, gname: toHex(utf8(name)), max_members: maxMembers, open: open ? 1 : 0 }),
+  invite: (gid, target) => join('invite', { gid, target }),
+  uninvite: (gid, target) => join('uninvite', { gid, target }),
+  join: (gid) => join('join', { gid }),
+  leave: (gid) => join('leave', { gid }),
+  remove: (gid, target, ban) => join('remove', { gid, target, ban: ban ? 1 : 0 }),
+  unban: (gid, target) => join('unban', { gid, target }),
+  setRole: (gid, target, role) => join('set_role', { gid, target, new_role: role }),
+  offerCreator: (gid, target) => join('offer_creator', { gid, target }),
+  acceptCreator: (gid) => join('accept_creator', { gid }),
+  delete: (gid) => join('delete_group', { gid }),
+});
+
+/** The exact argument bytes the contract gets for a group call (contract.h, #pragma pack 1, little-endian). */
+export function groupCallBytes(kind, { pk, gid, target, nonce, name, maxMembers, open, ban, role }) {
+  const zero32 = new Uint8Array(32);
+  switch (kind) {
+    case 'create':
+      return concat(fromHex(pk), le(BigInt(nonce), 8), textBytes(name, GROUP_NAME_MAX), zero32, zero32, le(maxMembers, 4), le(open ? 1 : 0, 1));
+    case 'update':
+      return concat(fromHex(pk), fromHex(gid), textBytes(name, GROUP_NAME_MAX), zero32, zero32, le(maxMembers, 4), le(open ? 1 : 0, 1));
+    case 'invite':
+    case 'uninvite':
+    case 'unban':
+    case 'offerCreator':
+      return concat(fromHex(pk), fromHex(gid), fromHex(target));
+    case 'remove':
+    case 'ban':
+      return concat(fromHex(pk), fromHex(gid), fromHex(target), le(ban ? 1 : 0, 1));
+    case 'setRole':
+      return concat(fromHex(pk), fromHex(gid), fromHex(target), le(role, 1));
+    default: // join, leave, acceptCreator, delete
+      return concat(fromHex(pk), fromHex(gid));
+  }
+}
+
+/** A group call as built, checked against what the screen asked for: one signed call that moves nothing. */
+export function checkGroupTx(raw, kind, { keyHash, ...fields }) {
+  let d;
+  try {
+    d = readContractTx(raw);
+  } catch (e) {
+    builtWrong(`cannot read: ${e.message}`); // i18n-ignore: builtWrong() detail for logs, never shown
+  }
+  if (d.entries.length !== 1) builtWrong(`${d.entries.length} calls`); // i18n-ignore: builtWrong() detail for logs, never shown
+  if (d.appShader != null || d.spendMax != null) builtWrong('an app body or a spend limit'); // i18n-ignore: builtWrong() detail for logs, never shown
+  const c = GROUP_CALL[kind];
+  const e = d.entries[0];
+  entryIs(e, { cid: CHAT_CID, method: c.method, charge: c.charge, comment: c.comment, sigs: [keyHash] });
+  if (!bytesEqual(e.args, groupCallBytes(kind, fields))) builtWrong(`${kind} arguments`); // i18n-ignore: builtWrong() detail for logs, never shown
+  if (d.spend.size !== 0) builtWrong(`moves ${spendText(d.spend)}`); // i18n-ignore: builtWrong() detail for logs, never shown
+  if (d.fee !== groupFee(kind)) builtWrong(`a network fee of ${d.fee}`); // i18n-ignore: builtWrong() detail for logs, never shown
+  return d;
+}
+
+/** A group as the shader prints it, checked; null if it is not one. */
+export function parseGroup(g) {
+  if (!g || typeof g !== 'object' || !GID_RE.test(str(g.gid)) || !KEY_RE.test(str(g.creator))) return null;
+  const name = P.displayText(str(g.name)).slice(0, GROUP_NAME_MAX);
+  if (!name.trim()) return null;
+  const n = (v) => (Number.isSafeInteger(Number(v)) && Number(v) >= 0 ? Number(v) : 0);
+  return { gid: g.gid, name, creator: g.creator, open: Number(g.open) === 1, maxMembers: n(g.max_members), members: n(g.members), deleted: Number(g.deleted) === 1, height: n(g.height) };
+}
+
+/** view_group's answer: {group, members: [{pk, role, name}], bans: [...], invites: [...], creatorOffer}. */
+export function parseGroupView(out) {
+  const group = parseGroup(out && out.group);
+  if (!group) return null;
+  const people = (arr) =>
+    (Array.isArray(arr) ? arr : [])
+      .filter((x) => x && KEY_RE.test(str(x.pk)))
+      .map((x) => ({ pk: x.pk, role: Math.min(2, Math.max(0, Number(x.role) || 0)), name: typeof x.name === 'string' && !nameProblem(x.name) ? x.name : null, by: KEY_RE.test(str(x.by)) ? x.by : null }));
+  return { group, members: people(out.members), bans: people(out.bans), invites: people(out.invites), creatorOffer: KEY_RE.test(str(out.creator_offer)) ? out.creator_offer : null };
+}
+
 /** The approve sheet must show what was built and checked, to the groth. */
 function consentMatches(getBuilt) {
   return (req) => {
@@ -353,6 +474,96 @@ export function createChat(deps) {
     dir = { byPk, at: now() };
     for (const [pk, p] of byPk) whois.set(pk, { profile: p, at: dir.at });
     return byPk;
+  }
+
+  // ---- groups: who is in them, read from the contract
+  const groupViews = new Map(); // gid -> {view, at}
+  const groupCovered = new Map(); // gid -> rows up to this id were stored before its member list was last read
+  let mine = null; // {gids, at}: the groups this wallet is in
+  let mineCovered = 0;
+
+  // A group the contract does not know (or no longer prints) answers with the shader's own error: that is
+  // "not a group", never "could not check", or a crafted group id could make the inbox wait forever.
+  async function readGroupView(gid) {
+    try {
+      const out = await deps.view(groupArgs.view(gid));
+      return out && !out.error ? parseGroupView(out) : null;
+    } catch (e) {
+      if (e && e.code === 'shader') return null;
+      throw e;
+    }
+  }
+
+  async function groupView(gid, fresh = false) {
+    if (!GID_RE.test(String(gid))) return null;
+    const c = groupViews.get(gid);
+    if (!fresh && c && now() - c.at < LIST_REFRESH_MS) return c.view;
+    const view = await readGroupView(gid);
+    if (groupViews.size >= 500) groupViews.clear();
+    groupViews.set(gid, { view, at: now() });
+    return view;
+  }
+
+  async function readMine() {
+    const out = await deps.view(groupArgs.mine());
+    const arr = out && Array.isArray(out.groups) ? out.groups : [];
+    return arr.map((x) => {
+      const g = parseGroup(x);
+      return g && !g.deleted ? { ...g, role: Math.min(2, Math.max(0, Number(x.role) || 0)) } : null;
+    }).filter(Boolean);
+  }
+
+  async function myGroupIds(fresh = false) {
+    if (!fresh && mine && now() - mine.at < LIST_REFRESH_MS) return mine;
+    const list = await readMine();
+    mine = { gids: new Set(list.map((g) => g.gid)), at: now(), list };
+    return mine;
+  }
+
+  async function newestRow(atLeast) {
+    let a = atLeast;
+    const r = await deps.call('read_messages', { newest: true });
+    if (Array.isArray(r)) for (const x of r) if (Number.isSafeInteger(Number(x && x.id))) a = Math.max(a, Number(x.id));
+    return a;
+  }
+
+  /**
+   * May `from` write to group `gid` here? 'stop' (read again later), null (never: passed for good), or
+   * {name, group}. Both lists (this wallet's groups, the group's members) are read again at most every
+   * LIST_REFRESH_MS, and a row stored before a list was read is judged by that list alone, as for names.
+   */
+  async function groupGate(gid, from, myPk, id, fetchedMax) {
+    try {
+      let mg = await myGroupIds();
+      if (!mg.gids.has(gid)) {
+        if (id <= mineCovered) return null;
+        if (now() - mg.at < LIST_REFRESH_MS) return 'stop';
+        const ahead = await newestRow(fetchedMax);
+        mg = await myGroupIds(true);
+        mineCovered = Math.max(mineCovered, ahead);
+        if (!mg.gids.has(gid)) return null;
+      }
+      const member = (v) => (v && !v.group.deleted && v.members.some((x) => x.pk === myPk) ? v.members.find((x) => x.pk === from) || null : null);
+      let view = await groupView(gid);
+      if (!member(view)) {
+        if (id <= (groupCovered.get(gid) || 0)) return null;
+        const c = groupViews.get(gid);
+        if (c && now() - c.at < LIST_REFRESH_MS) return 'stop';
+        const ahead = await newestRow(fetchedMax);
+        view = await groupView(gid, true);
+        groupCovered.set(gid, Math.max(groupCovered.get(gid) || 0, ahead));
+        if (!member(view)) return null;
+      }
+      return { name: member(view).name, group: view.group };
+    } catch {
+      return 'stop';
+    }
+  }
+
+  function forgetGroups(gid = null) {
+    if (gid) groupViews.delete(gid);
+    else groupViews.clear();
+    mine = null;
   }
 
   /** {ok} when `addr` is this wallet's own, unexpired address. */
@@ -533,6 +744,9 @@ export function createChat(deps) {
       const names = await directory().catch(() => null);
       return Object.entries(idx.convs)
         .map(([pk, c]) => {
+          // A group keeps the name it was stored with (from the contract, when it last spoke); a person is shown
+          // by the name their key holds now.
+          if (P.isGroupTo(pk)) return { pk, ...c, group: true, gid: pk.slice(1), blocked: false };
           const p = names ? names.get(pk) || null : null;
           return { pk, ...c, name: names ? (p && p.name) || null : c.name, display: p ? p.display : c.display, blocked: Boolean(idx.blocked[pk]) };
         })
@@ -567,7 +781,8 @@ export function createChat(deps) {
       await (await deps.vault()).change(async (tx) => {
         if (!tx.index.convs[pk]) return;
         tx.index.convs[pk].unread = 0;
-        if (tx.index.blocked[pk]) return;
+        // No delivery notes in groups: one per member would tell everyone when each of them reads.
+        if (P.isGroupTo(pk) || tx.index.blocked[pk]) return;
         for (const x of (await tx.conv(pk)).msgs) {
           if (x.dir !== 'in' || x.acked || ids.length >= ACKS_MAX) continue;
           x.acked = true;
@@ -586,6 +801,137 @@ export function createChat(deps) {
         delete tx.index.convs[pk];
         (await tx.conv(pk)).msgs = [];
       });
+    },
+
+    // ---------------------------------------------------------------- groups
+
+    /** The groups this wallet is in: [{gid, name, creator, open, maxMembers, members, role}]. */
+    async myGroups() {
+      const list = await readMine();
+      mine = { gids: new Set(list.map((g) => g.gid)), at: now(), list };
+      return list;
+    },
+
+    /** Invites to this wallet: [{gid, name, …, by, byName, deleted}]. */
+    async myInvites() {
+      const out = await deps.view(groupArgs.invites());
+      const arr = out && Array.isArray(out.invites) ? out.invites : [];
+      return arr.map((x) => {
+        const g = parseGroup(x);
+        if (!g) return null;
+        return { ...g, by: KEY_RE.test(str(x.by)) ? x.by : null, byName: typeof x.by_name === 'string' && !nameProblem(x.by_name) ? x.by_name : null, deleted: Number(x.deleted) === 1 };
+      }).filter(Boolean);
+    },
+
+    /** Groups anyone with a name may join. */
+    async openGroups() {
+      const out = await deps.view(groupArgs.list());
+      const arr = out && Array.isArray(out.groups) ? out.groups : [];
+      return arr.map(parseGroup).filter((g) => g && g.open && !g.deleted);
+    },
+
+    /** A group with its members, bans and invites, as the contract has it now (null: no such group). */
+    viewGroup: (gid, fresh = false) => groupView(gid, fresh),
+
+    /**
+     * A group change, signed by this wallet's chat key: kind is one of GROUP_CALL's. fields: {gid, target,
+     * name, maxMembers, open, role}; labels for the approve sheet: {group, who, self}. Nothing but the network
+     * fee leaves the wallet. Resolves with {txId, gid}.
+     */
+    groupCall(kind, fields = {}, labels = {}) {
+      return locked(async () => {
+        if (!GROUP_CALL[kind]) throw new ChatError('unexpected', t('The messages contract refused this.'));
+        const m = await me(true);
+        if (!m.profile) throw new ChatError('noName', t('Choose your @name first: messages are signed with it.'));
+        if (kind !== 'create' && !GID_RE.test(str(fields.gid))) throw new ChatError('notFound', t('This group does not exist any more.'));
+        if (fields.target !== undefined && !KEY_RE.test(str(fields.target))) throw new ChatError('notFound', t('This person no longer has a name, so messages cannot reach them.'));
+        if (kind === 'create' || kind === 'update') {
+          if (groupNameProblem(fields.name)) throw new ChatError('badGroupName', t('A group name is 1 to 48 bytes of ordinary text.'));
+          if (!Number.isSafeInteger(fields.maxMembers) || fields.maxMembers < 1 || fields.maxMembers > GROUP_MEMBERS_MAX) throw new ChatError('badGroupName', t('A group has room for 1 to 500 people.'));
+        }
+        const nonce = kind === 'create' ? randomNonce() : undefined;
+        const f = { ...fields, nonce, ban: kind === 'ban' };
+        const args = groupArgsFor(kind, f);
+        let built = null;
+        let thrown = null;
+        let gid = fields.gid || null;
+        let txId;
+        try {
+          txId = await deps.transact(args, {
+            intent: { action: 'chatGroup', kind, group: labels.group || fields.name || '', who: labels.who || '', self: Boolean(labels.self), role: fields.role },
+            inspect: async (raw, output) => {
+              try {
+                if (output && output.error) groupErrorOf(output.error);
+                if (kind === 'create') {
+                  gid = str(output && output.gid);
+                  if (!GID_RE.test(gid)) builtWrong('no group id'); // i18n-ignore: builtWrong() detail for logs, never shown
+                }
+                built = checkGroupTx(raw, kind, { keyHash: m.keyHash, pk: m.pk, ...f });
+              } catch (e) {
+                thrown = e;
+                throw e;
+              }
+              return null;
+            },
+            expect: consentMatches(() => built),
+          });
+        } catch (e) {
+          throw groupRefusal(thrown || e);
+        }
+        forgetGroups(gid);
+        return { txId, gid };
+      });
+    },
+
+    /**
+     * Sends `body` to group `gid`: signed once (the group in the signed text), the same message to every other
+     * member's address. Kept as 'failed' (to try again) when it reached nobody or not everyone.
+     */
+    async sendGroup(gid, body, { id = P.newMsgId() } = {}) {
+      const m = await me();
+      if (!m.profile) throw new ChatError('noName', t('Choose your @name first: messages are signed with it.'));
+      if (P.bodyProblem(body)) throw new ChatError('tooLong', t('This message is too long.'));
+      const view = await groupView(gid, true);
+      if (!view || view.group.deleted || !view.members.some((x) => x.pk === m.pk)) throw new ChatError('notMember', t('You are not in this group.'));
+      const key = P.groupTo(gid);
+      const ts = now();
+      const d = P.draft({ cid: CHAT_CID, k: 'gm', from: m.pk, to: key, body, ts, id });
+      const vault = await deps.vault();
+      await vault.change(async (tx) => {
+        const c = await tx.conv(key);
+        const old = c.msgs.find((x) => x.dir === 'out' && x.id === id);
+        if (old) {
+          old.state = 'sending';
+          old.ts = ts;
+        } else c.msgs.push({ id, dir: 'out', ts, body, state: 'sending' });
+        const cur = tx.index.convs[key] || { unread: 0 };
+        tx.index.convs[key] = { ...cur, name: view.group.name, display: '', lastTs: ts, lastText: body.slice(0, 200), lastDir: 'out' };
+      }, ts);
+      let state = 'sent';
+      try {
+        const w = await signed(d);
+        const names = await directory().catch(() => new Map());
+        let missed = 0;
+        for (const x of view.members) {
+          if (x.pk === m.pk) continue;
+          const peer = names.get(x.pk) || (await lookupPk(x.pk).catch(() => null));
+          try {
+            if (!peer) throw new Error('no address'); // i18n-ignore: internal, counted as a miss
+            await deps.call('send_message', { receiver: addr80(peer.addr), sender: P.randomSender(), message: w });
+          } catch {
+            missed++;
+          }
+        }
+        if (missed) state = 'failed';
+      } catch {
+        state = 'failed';
+      }
+      await vault.change(async (tx) => {
+        const x = (await tx.conv(key)).msgs.find((y) => y.dir === 'out' && y.id === id);
+        if (x && x.state === 'sending') x.state = state;
+      }, now());
+      if (state === 'failed') throw new ChatError('sendFailed', t('This message did not reach everyone in the group. Try again.'), { id });
+      return { id, ts, state };
     },
 
     /**
@@ -675,7 +1021,21 @@ export function createChat(deps) {
         }
         const msg = pc.msg;
         let peer = names.get(msg.from);
-        if (!peer && id > covered) {
+        if (msg.k === 'gm') {
+          // A group message: accepted only from a key that is a member of that group now, while this wallet is
+          // one too, both read from the contract (at most every LIST_REFRESH_MS per group, with the same "stored
+          // before the list was read" rule as names below).
+          const gate = await groupGate(msg.to.slice(1), msg.from, m.pk, id, fetchedMax);
+          if (gate === 'stop') {
+            stopped = true;
+            break;
+          }
+          if (gate === null) {
+            lastId = id;
+            continue;
+          }
+          peer = { name: gate.name, display: '', group: gate.group };
+        } else if (!peer && id > covered) {
           // A key not in the list, on a row that may have arrived after the list was read: its sender may have
           // got a name since. The list is read again at most every LIST_REFRESH_MS; until then this read stops
           // here and the next goes on (a new contact's first message waits at most that long). Message ids
@@ -726,6 +1086,16 @@ export function createChat(deps) {
         for (const { msg, peer } of accepted) {
           if (tx.seen(msg.from, msg.id)) continue;
           tx.see(msg.from, msg.id, msg.ts);
+          if (msg.k === 'gm') {
+            const key = msg.to;
+            const g = await tx.conv(key);
+            if (g.msgs.some((y) => y.dir === 'in' && y.id === msg.id && y.from === msg.from)) continue;
+            g.msgs.push({ id: msg.id, dir: 'in', ts: Math.min(msg.ts, now()), body: msg.body, from: msg.from });
+            const gc = tx.index.convs[key] || { unread: 0, lastTs: 0 };
+            tx.index.convs[key] = { ...gc, name: peer.group.name, display: '', unread: (gc.unread || 0) + 1, lastTs: Math.max(gc.lastTs || 0, Math.min(msg.ts, now())), lastText: `${peer.name ? `@${peer.name}` : '…'}: ${msg.body}`.slice(0, 200), lastDir: 'in' };
+            added.push({ pk: key, id: msg.id });
+            continue;
+          }
           if (msg.k === 'ack') {
             // A delivery note marks one of our messages to them; anything else it names is ignored.
             if (!tx.index.convs[msg.from]) continue;
@@ -760,6 +1130,53 @@ export function createChat(deps) {
     }
   }
   return svc;
+}
+
+/** A random non-zero 64-bit number, as decimal text: makes a new group's id (with this wallet's key). */
+function randomNonce() {
+  const b = globalThis.crypto.getRandomValues(new Uint8Array(8));
+  const n = b.reduce((s, x, i) => s + (BigInt(x) << BigInt(8 * i)), 0n);
+  return String(n === 0n ? 1n : n);
+}
+
+function groupArgsFor(kind, f) {
+  switch (kind) {
+    case 'create':
+      return groupArgs.create(f);
+    case 'update':
+      return groupArgs.update(f);
+    case 'remove':
+      return groupArgs.remove(f.gid, f.target, false);
+    case 'ban':
+      return groupArgs.remove(f.gid, f.target, true);
+    case 'setRole':
+      return groupArgs.setRole(f.gid, f.target, f.role);
+    case 'invite':
+    case 'uninvite':
+    case 'unban':
+    case 'offerCreator':
+      return groupArgs[kind](f.gid, f.target);
+    default: // join, leave, acceptCreator, delete
+      return groupArgs[kind](f.gid);
+  }
+}
+
+function groupErrorOf(e) {
+  const s = String(e);
+  if (/register a name first/.test(s)) throw new ChatError('noName', t('Choose your @name first: messages are signed with it.'));
+  if (/no such group/.test(s)) throw new ChatError('notFound', t('This group does not exist any more.'));
+  if (/pick another nonce/.test(s)) throw new ChatError('busy', t('Something went wrong. Try again.'));
+  throw new ChatError('unexpected', t('The messages contract refused this.'), { detail: s.slice(0, 200) });
+}
+
+function groupRefusal(e) {
+  if (!(e && e.code === 'shader')) return e;
+  try {
+    groupErrorOf(e.message);
+  } catch (x) {
+    return x;
+  }
+  return e;
 }
 
 /** A shader error as a ChatError the screens can word. */

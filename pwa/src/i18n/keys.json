@@ -496,6 +496,7 @@
       "screens/addresses.js",
       "screens/backup.js",
       "screens/chat_backup_ui.js",
+      "screens/chat_groups_ui.js",
       "screens/consent.js",
       "screens/contacts.js",
       "screens/dapps.js",
@@ -2282,15 +2283,37 @@
       "lib/chat.js"
     ]
   },
+  "The messages contract refused this.": {
+    "where": [
+      "lib/chat.js"
+    ]
+  },
   "Choose your @name first: messages are signed with it.": {
     "where": [
       "lib/chat.js"
     ]
   },
-  "That is you.": {
+  "This group does not exist any more.": {
+    "where": [
+      "lib/chat.js",
+      "screens/chat_groups_ui.js"
+    ]
+  },
+  "This person no longer has a name, so messages cannot reach them.": {
     "where": [
       "lib/chat.js",
       "screens/messages.js"
+    ]
+  },
+  "A group name is 1 to 48 bytes of ordinary text.": {
+    "where": [
+      "lib/chat.js",
+      "screens/chat_groups_ui.js"
+    ]
+  },
+  "A group has room for 1 to 500 people.": {
+    "where": [
+      "lib/chat.js"
     ]
   },
   "This message is too long.": {
@@ -2298,7 +2321,17 @@
       "lib/chat.js"
     ]
   },
-  "This person no longer has a name, so messages cannot reach them.": {
+  "You are not in this group.": {
+    "where": [
+      "lib/chat.js"
+    ]
+  },
+  "This message did not reach everyone in the group. Try again.": {
+    "where": [
+      "lib/chat.js"
+    ]
+  },
+  "That is you.": {
     "where": [
       "lib/chat.js",
       "screens/messages.js"
@@ -2312,6 +2345,12 @@
   "The wallet answered something unreadable.": {
     "where": [
       "lib/chat.js"
+    ]
+  },
+  "Something went wrong. Try again.": {
+    "where": [
+      "lib/chat.js",
+      "screens/messages.js"
     ]
   },
   "This name is taken.": {
@@ -2330,11 +2369,6 @@
     ]
   },
   "This address already belongs to a name. Try again: a new one will be used.": {
-    "where": [
-      "lib/chat.js"
-    ]
-  },
-  "The messages contract refused this.": {
     "where": [
       "lib/chat.js"
     ]
@@ -9285,6 +9319,7 @@
     "where": [
       "screens/activity.js",
       "screens/buy_beam.js",
+      "screens/chat_groups_ui.js",
       "screens/coins.js",
       "screens/coins_ui.js",
       "screens/dapps.js",
@@ -10045,6 +10080,7 @@
       "screens/airdrop_batches.js",
       "screens/backup.js",
       "screens/chat_backup_ui.js",
+      "screens/chat_groups_ui.js",
       "screens/messages.js",
       "screens/minter_create.js",
       "screens/name_detail.js",
@@ -13731,6 +13767,396 @@
       "screens/chat_backup_ui.js"
     ]
   },
+  "Creator": {
+    "where": [
+      "screens/chat_groups_ui.js"
+    ]
+  },
+  "Admin": {
+    "where": [
+      "screens/chat_groups_ui.js"
+    ]
+  },
+  "Sent. It takes effect in about a minute.": {
+    "where": [
+      "screens/chat_groups_ui.js"
+    ]
+  },
+  "Group name": {
+    "where": [
+      "screens/chat_groups_ui.js"
+    ]
+  },
+  "{group} appears in Messages once it is on the blockchain, in about a minute.": {
+    "where": [
+      "screens/chat_groups_ui.js"
+    ],
+    "placeholders": [
+      "group"
+    ]
+  },
+  "New group": {
+    "where": [
+      "screens/chat_groups_ui.js",
+      "screens/messages.js"
+    ]
+  },
+  "That name is too long.": {
+    "where": [
+      "screens/chat_groups_ui.js"
+    ]
+  },
+  "Invite only": {
+    "where": [
+      "screens/chat_groups_ui.js"
+    ]
+  },
+  "Admins invite people by their @name.": {
+    "where": [
+      "screens/chat_groups_ui.js"
+    ]
+  },
+  "Open": {
+    "where": [
+      "screens/chat_groups_ui.js",
+      "screens/dapp_store.js",
+      "screens/dapps.js",
+      "screens/wallets.js"
+    ]
+  },
+  "Anyone with an @name can find it and join.": {
+    "where": [
+      "screens/chat_groups_ui.js"
+    ]
+  },
+  "Room for {n} people. Messages go straight to each member; nobody else can read them.": {
+    "where": [
+      "screens/chat_groups_ui.js"
+    ],
+    "placeholders": [
+      "n"
+    ]
+  },
+  "Create group": {
+    "where": [
+      "screens/chat_groups_ui.js"
+    ]
+  },
+  "No open groups yet. Create one: anyone with an @name can then find it here.": {
+    "where": [
+      "screens/chat_groups_ui.js"
+    ]
+  },
+  "Members: {n}": {
+    "where": [
+      "screens/chat_groups_ui.js"
+    ],
+    "placeholders": [
+      "n"
+    ]
+  },
+  "Joined": {
+    "where": [
+      "screens/chat_groups_ui.js"
+    ]
+  },
+  "Full": {
+    "where": [
+      "screens/chat_groups_ui.js"
+    ]
+  },
+  "Join": {
+    "where": [
+      "screens/chat_groups_ui.js"
+    ]
+  },
+  "Find groups": {
+    "where": [
+      "screens/chat_groups_ui.js",
+      "screens/messages.js"
+    ]
+  },
+  "{who} invited you": {
+    "where": [
+      "screens/chat_groups_ui.js"
+    ],
+    "placeholders": [
+      "who"
+    ]
+  },
+  "You are invited": {
+    "where": [
+      "screens/chat_groups_ui.js"
+    ]
+  },
+  "Decline": {
+    "where": [
+      "screens/chat_groups_ui.js"
+    ]
+  },
+  "Message": {
+    "where": [
+      "screens/chat_groups_ui.js",
+      "screens/messages.js"
+    ]
+  },
+  "Send": {
+    "where": [
+      "screens/chat_groups_ui.js",
+      "screens/eth_home.js",
+      "screens/eth_send.js",
+      "screens/home.js",
+      "screens/messages.js",
+      "screens/send.js",
+      "screens/token.js"
+    ]
+  },
+  "{n} members · only they can read this": {
+    "where": [
+      "screens/chat_groups_ui.js"
+    ],
+    "placeholders": [
+      "n"
+    ]
+  },
+  "Only members can read this": {
+    "where": [
+      "screens/chat_groups_ui.js"
+    ]
+  },
+  "Messages here go to every member, signed by you. Only members can read them.": {
+    "where": [
+      "screens/chat_groups_ui.js"
+    ]
+  },
+  "Brought in from a file": {
+    "where": [
+      "screens/chat_groups_ui.js",
+      "screens/messages.js"
+    ]
+  },
+  "A former member": {
+    "where": [
+      "screens/chat_groups_ui.js"
+    ]
+  },
+  "Not sent to everyone. Try again": {
+    "where": [
+      "screens/chat_groups_ui.js"
+    ]
+  },
+  "You are not in this group any more. The history stays on this device.": {
+    "where": [
+      "screens/chat_groups_ui.js"
+    ]
+  },
+  "This group does not exist any more. The history stays on this device.": {
+    "where": [
+      "screens/chat_groups_ui.js"
+    ]
+  },
+  "Members": {
+    "where": [
+      "screens/chat_groups_ui.js"
+    ]
+  },
+  "Invite people, choose admins, remove someone.": {
+    "where": [
+      "screens/chat_groups_ui.js"
+    ]
+  },
+  "Who is in this group.": {
+    "where": [
+      "screens/chat_groups_ui.js"
+    ]
+  },
+  "Leave group": {
+    "where": [
+      "screens/chat_groups_ui.js"
+    ]
+  },
+  "As its creator, hand it over first, or remove everyone and delete it.": {
+    "where": [
+      "screens/chat_groups_ui.js"
+    ]
+  },
+  "Its messages stop reaching you.": {
+    "where": [
+      "screens/chat_groups_ui.js"
+    ]
+  },
+  "Delete chat": {
+    "where": [
+      "screens/chat_groups_ui.js",
+      "screens/messages.js"
+    ]
+  },
+  "Only from this device. Everyone else keeps theirs.": {
+    "where": [
+      "screens/chat_groups_ui.js"
+    ]
+  },
+  "More": {
+    "where": [
+      "screens/chat_groups_ui.js",
+      "screens/dapps.js",
+      "screens/messages.js",
+      "screens/name_detail.js"
+    ]
+  },
+  "{who} (you)": {
+    "where": [
+      "screens/chat_groups_ui.js"
+    ],
+    "placeholders": [
+      "who"
+    ]
+  },
+  "Make {who} an admin": {
+    "where": [
+      "screens/chat_groups_ui.js",
+      "screens/consent.js"
+    ],
+    "placeholders": [
+      "who"
+    ]
+  },
+  "Make {who} a member": {
+    "where": [
+      "screens/chat_groups_ui.js",
+      "screens/consent.js"
+    ],
+    "placeholders": [
+      "who"
+    ]
+  },
+  "Hand the group over to {who}": {
+    "where": [
+      "screens/chat_groups_ui.js"
+    ],
+    "placeholders": [
+      "who"
+    ]
+  },
+  "They become its creator when they accept.": {
+    "where": [
+      "screens/chat_groups_ui.js"
+    ]
+  },
+  "Remove {who}": {
+    "where": [
+      "screens/chat_groups_ui.js"
+    ],
+    "placeholders": [
+      "who"
+    ]
+  },
+  "They can be invited again.": {
+    "where": [
+      "screens/chat_groups_ui.js"
+    ]
+  },
+  "Ban {who}": {
+    "where": [
+      "screens/chat_groups_ui.js"
+    ],
+    "placeholders": [
+      "who"
+    ]
+  },
+  "Removed, and they cannot join again until unbanned.": {
+    "where": [
+      "screens/chat_groups_ui.js"
+    ]
+  },
+  "name": {
+    "where": [
+      "screens/chat_groups_ui.js",
+      "screens/messages.js"
+    ]
+  },
+  "Their @name": {
+    "where": [
+      "screens/chat_groups_ui.js",
+      "screens/messages.js"
+    ]
+  },
+  "Nobody has {name}.": {
+    "where": [
+      "screens/chat_groups_ui.js",
+      "screens/messages.js"
+    ],
+    "placeholders": [
+      "name"
+    ]
+  },
+  "{name} is already in this group.": {
+    "where": [
+      "screens/chat_groups_ui.js"
+    ],
+    "placeholders": [
+      "name"
+    ]
+  },
+  "Invite {who}": {
+    "where": [
+      "screens/chat_groups_ui.js"
+    ],
+    "placeholders": [
+      "who"
+    ]
+  },
+  "You are offered this group.": {
+    "where": [
+      "screens/chat_groups_ui.js"
+    ]
+  },
+  "Take it over": {
+    "where": [
+      "screens/chat_groups_ui.js"
+    ]
+  },
+  "Open: anyone with an @name can join.": {
+    "where": [
+      "screens/chat_groups_ui.js"
+    ]
+  },
+  "Invite only.": {
+    "where": [
+      "screens/chat_groups_ui.js"
+    ]
+  },
+  "Invite by @name": {
+    "where": [
+      "screens/chat_groups_ui.js"
+    ]
+  },
+  "Invited": {
+    "where": [
+      "screens/chat_groups_ui.js"
+    ]
+  },
+  "Withdraw": {
+    "where": [
+      "screens/chat_groups_ui.js",
+      "screens/pool.js"
+    ]
+  },
+  "Banned": {
+    "where": [
+      "screens/chat_groups_ui.js"
+    ]
+  },
+  "Unban": {
+    "where": [
+      "screens/chat_groups_ui.js"
+    ]
+  },
+  "Delete this group": {
+    "where": [
+      "screens/chat_groups_ui.js"
+    ]
+  },
   "Payment proof": {
     "where": [
       "screens/check_proof.js",
@@ -14162,6 +14588,114 @@
       "screens/consent.js"
     ]
   },
+  "Create {group}": {
+    "where": [
+      "screens/consent.js"
+    ],
+    "placeholders": [
+      "group"
+    ]
+  },
+  "Save {group}": {
+    "where": [
+      "screens/consent.js"
+    ],
+    "placeholders": [
+      "group"
+    ]
+  },
+  "Invite {who} to {group}": {
+    "where": [
+      "screens/consent.js"
+    ],
+    "placeholders": [
+      "group",
+      "who"
+    ]
+  },
+  "Decline the invite to {group}": {
+    "where": [
+      "screens/consent.js"
+    ],
+    "placeholders": [
+      "group"
+    ]
+  },
+  "Withdraw the invite to {who}": {
+    "where": [
+      "screens/consent.js"
+    ],
+    "placeholders": [
+      "who"
+    ]
+  },
+  "Join {group}": {
+    "where": [
+      "screens/consent.js"
+    ],
+    "placeholders": [
+      "group"
+    ]
+  },
+  "Leave {group}": {
+    "where": [
+      "screens/consent.js"
+    ],
+    "placeholders": [
+      "group"
+    ]
+  },
+  "Remove {who} from {group}": {
+    "where": [
+      "screens/consent.js"
+    ],
+    "placeholders": [
+      "group",
+      "who"
+    ]
+  },
+  "Ban {who} from {group}": {
+    "where": [
+      "screens/consent.js"
+    ],
+    "placeholders": [
+      "group",
+      "who"
+    ]
+  },
+  "Unban {who}": {
+    "where": [
+      "screens/consent.js"
+    ],
+    "placeholders": [
+      "who"
+    ]
+  },
+  "Offer {group} to {who}": {
+    "where": [
+      "screens/consent.js"
+    ],
+    "placeholders": [
+      "group",
+      "who"
+    ]
+  },
+  "Take over {group}": {
+    "where": [
+      "screens/consent.js"
+    ],
+    "placeholders": [
+      "group"
+    ]
+  },
+  "Delete {group}": {
+    "where": [
+      "screens/consent.js"
+    ],
+    "placeholders": [
+      "group"
+    ]
+  },
   "Confirm your name": {
     "where": [
       "screens/consent.js"
@@ -14273,6 +14807,11 @@
     ]
   },
   "Get messages here": {
+    "where": [
+      "screens/consent.js"
+    ]
+  },
+  "Confirm the group change": {
     "where": [
       "screens/consent.js"
     ]
@@ -15003,13 +15542,6 @@
       "screens/dapp_store.js"
     ]
   },
-  "Open": {
-    "where": [
-      "screens/dapp_store.js",
-      "screens/dapps.js",
-      "screens/wallets.js"
-    ]
-  },
   "Install {name}": {
     "where": [
       "screens/dapp_store.js",
@@ -15627,13 +16159,6 @@
     ],
     "placeholders": [
       "name"
-    ]
-  },
-  "More": {
-    "where": [
-      "screens/dapps.js",
-      "screens/messages.js",
-      "screens/name_detail.js"
     ]
   },
   "{name} stopped.": {
@@ -16279,16 +16804,6 @@
     ],
     "placeholders": [
       "server"
-    ]
-  },
-  "Send": {
-    "where": [
-      "screens/eth_home.js",
-      "screens/eth_send.js",
-      "screens/home.js",
-      "screens/messages.js",
-      "screens/send.js",
-      "screens/token.js"
     ]
   },
   "Receive": {
@@ -20235,11 +20750,6 @@
       "screens/messages.js"
     ]
   },
-  "Something went wrong. Try again.": {
-    "where": [
-      "screens/messages.js"
-    ]
-  },
   "Opening your messages…": {
     "where": [
       "screens/messages.js"
@@ -20403,6 +20913,11 @@
       "screens/messages.js"
     ]
   },
+  "Invites": {
+    "where": [
+      "screens/messages.js"
+    ]
+  },
   "No chats yet.": {
     "where": [
       "screens/messages.js"
@@ -20414,6 +20929,11 @@
     ]
   },
   "No name now": {
+    "where": [
+      "screens/messages.js"
+    ]
+  },
+  "No messages yet": {
     "where": [
       "screens/messages.js"
     ]
@@ -20443,24 +20963,6 @@
       "screens/messages.js"
     ]
   },
-  "name": {
-    "where": [
-      "screens/messages.js"
-    ]
-  },
-  "Their @name": {
-    "where": [
-      "screens/messages.js"
-    ]
-  },
-  "Nobody has {name}.": {
-    "where": [
-      "screens/messages.js"
-    ],
-    "placeholders": [
-      "name"
-    ]
-  },
   "{name} belongs to someone else now. Your old chat with the previous owner stays separate.": {
     "where": [
       "screens/messages.js"
@@ -20477,12 +20979,17 @@
       "name"
     ]
   },
-  "Delivered": {
+  "Talk with several people at once.": {
     "where": [
       "screens/messages.js"
     ]
   },
-  "Message": {
+  "Open groups anyone with an @name can join.": {
+    "where": [
+      "screens/messages.js"
+    ]
+  },
+  "Delivered": {
     "where": [
       "screens/messages.js"
     ]
@@ -20503,11 +21010,6 @@
     ],
     "placeholders": [
       "name"
-    ]
-  },
-  "Brought in from a file": {
-    "where": [
-      "screens/messages.js"
     ]
   },
   "Not sent. Try again": {
@@ -20545,11 +21047,6 @@
     ]
   },
   "Their messages stop reaching you. They are not told.": {
-    "where": [
-      "screens/messages.js"
-    ]
-  },
-  "Delete chat": {
     "where": [
       "screens/messages.js"
     ]
@@ -23860,11 +24357,6 @@
     ]
   },
   "Add": {
-    "where": [
-      "screens/pool.js"
-    ]
-  },
-  "Withdraw": {
     "where": [
       "screens/pool.js"
     ]

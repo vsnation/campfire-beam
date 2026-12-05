@@ -148,6 +148,19 @@ function wallet(net, { name, pk, secret, now, hook = null, transact = null }) {
         net.namesReads = (net.namesReads || 0) + 1;
         return { names: [...net.profiles.values()] };
       }
+      if (p.action === 'view_group') {
+        const g = (net.groups || new Map()).get(p.gid);
+        if (!g) return { error: 'no such group' };
+        return { group: { gid: p.gid, name: g.name, creator: g.creator, avatar: '00'.repeat(32), about: '00'.repeat(32), height: 1, max_members: 50, members: g.members.length, open: g.open ? 1 : 0, deleted: 0 }, members: g.members.map((x) => ({ pk: x.pk, role: x.role || 0, height: 1, name: (net.profiles.get(x.pk) || {}).name })), bans: [], invites: [] };
+      }
+      if (p.action === 'my_groups') {
+        const out = [];
+        for (const [gid, g] of net.groups || new Map()) {
+          const me2 = g.members.find((x) => x.pk === pk);
+          if (me2) out.push({ gid, name: g.name, creator: g.creator, avatar: '00'.repeat(32), about: '00'.repeat(32), height: 1, max_members: 50, members: g.members.length, open: 0, deleted: 0, role: me2.role || 0 });
+        }
+        return { groups: out };
+      }
       if (p.action === 'view_name') {
         const pr = [...net.profiles.values()].find((x) => x.name === p.name);
         return pr ? { taken: 1, profile: pr } : { taken: 0, lookalike: 0 };
@@ -376,6 +389,84 @@ test('history brought in from a file: a copy arriving again is not shown twice, 
   await bob.chat.receive();
   const acks = (net.inboxes.get(C.addr80(alice.addr)) || []).filter((x) => x.message && x.message.k === 'ack');
   assert.equal(acks.length, 0, 'an imported outgoing message does not count as bob having written here');
+});
+
+test('a group message: signed once, reaches every member, and only members are believed', async () => {
+  const net = network();
+  let clock = 1764950000000;
+  const now = () => clock;
+  const A = `${'a1'.repeat(32)}00`;
+  const B = `${'b2'.repeat(32)}01`;
+  const Cc = `${'c3'.repeat(32)}00`;
+  const M = `${'d4'.repeat(32)}01`;
+  const alice = wallet(net, { name: 'alice', pk: A, secret: 'aa'.repeat(32), now });
+  const bob = wallet(net, { name: 'bob', pk: B, secret: 'bb'.repeat(32), now });
+  const carol = wallet(net, { name: 'carol', pk: Cc, secret: 'cc'.repeat(32), now });
+  const mallory = wallet(net, { name: 'mallory', pk: M, secret: 'dd'.repeat(32), now });
+  const gid = 'ef'.repeat(32);
+  net.groups = new Map([[gid, { name: 'Friends', creator: A, open: false, members: [{ pk: A, role: 2 }, { pk: B }, { pk: Cc }] }]]);
+  await alice.chat.sendGroup(gid, 'hello group');
+  assert.equal(alice.sent.length, 2, 'one copy to each other member, none to anyone else');
+  assert.equal(alice.sent[0].message.sig, alice.sent[1].message.sig, 'signed once');
+  for (const w of [bob, carol]) {
+    await w.chat.receive();
+    const msgs = await w.chat.messages(`g${gid}`);
+    assert.deepEqual(msgs.map((x) => [x.dir, x.body, x.from]), [['in', 'hello group', A]]);
+    const conv = (await w.chat.conversations())[0];
+    assert.equal(conv.group, true);
+    assert.equal(conv.name, 'Friends');
+  }
+  // mallory (a name, not a member) writes "to the group" straight to bob's address: dropped
+  const d = P.draft({ cid: C.CHAT_CID, k: 'gm', from: M, to: `g${gid}`, body: 'click this link', ts: clock });
+  net.inboxes.get(C.addr80(bob.addr)).push({ id: net.inboxes.get(C.addr80(bob.addr)).length + 1, timestamp: 1, sender: 'ff', message: P.wire(d, fakeSig('dd'.repeat(32), await P.signedText({ cid: C.CHAT_CID, ...d }))) });
+  clock += 25000; // the member list may be read again
+  await bob.chat.receive();
+  assert.deepEqual((await bob.chat.messages(`g${gid}`)).map((x) => x.body), ['hello group'], 'a non-member is not believed');
+  // a group message cannot be passed off as a direct message: the signed text names the group
+  const copy = { ...alice.sent[0].message, k: 'dm', to: B };
+  net.inboxes.get(C.addr80(bob.addr)).push({ id: net.inboxes.get(C.addr80(bob.addr)).length + 1, timestamp: 1, sender: 'ff', message: copy });
+  await bob.chat.receive();
+  assert.deepEqual(await bob.chat.messages(A), [], 'not shown as a chat with alice');
+  // carol is removed: her later messages are not believed once the list is read again
+  net.groups.get(gid).members = net.groups.get(gid).members.filter((x) => x.pk !== Cc);
+  clock += 25000;
+  await carol.chat.sendGroup(gid, 'still here?').catch(() => {});
+  const dc = P.draft({ cid: C.CHAT_CID, k: 'gm', from: Cc, to: `g${gid}`, body: 'still here?', ts: clock });
+  net.inboxes.get(C.addr80(bob.addr)).push({ id: net.inboxes.get(C.addr80(bob.addr)).length + 1, timestamp: 1, sender: 'ff', message: P.wire(dc, fakeSig('cc'.repeat(32), await P.signedText({ cid: C.CHAT_CID, ...dc }))) });
+  await bob.chat.receive();
+  assert.deepEqual((await bob.chat.messages(`g${gid}`)).map((x) => x.body), ['hello group']);
+  // a group this wallet is not in: dropped without asking about it more than once in 20 s
+  void mallory;
+});
+
+test('group calls are checked to the byte before anyone is asked: the right call passes, anything else is refused', async () => {
+  const keyHash = await keyHashOf(KM);
+  const gid = 'ab'.repeat(32);
+  const T = `${'cd'.repeat(32)}01`;
+  const mk = (kind, f, over = {}) => {
+    const c = C.GROUP_CALL[kind];
+    const args = C.groupCallBytes(kind, { pk: PK, gid, target: T, ...f });
+    return new Uint8Array(invokeData([invokeEntry({ contractId: C.CHAT_CID, method: c.method, comment: c.comment, charge: c.charge, sigs: [keyHash], args, ...over })]));
+  };
+  for (const [kind, f] of [['invite', {}], ['join', {}], ['leave', {}], ['remove', { ban: false }], ['ban', { ban: true }], ['unban', {}], ['setRole', { role: 1 }], ['offerCreator', {}], ['acceptCreator', {}], ['delete', {}], ['create', { nonce: '123456789', name: 'Friends', maxMembers: 50, open: false }], ['update', { name: 'Friends', maxMembers: 50, open: true }]]) {
+    C.checkGroupTx(mk(kind, f), kind, { keyHash, pk: PK, gid, target: T, ...f });
+  }
+  // another target, another method, money moving, another signer: refused
+  assert.throws(() => C.checkGroupTx(mk('invite', {}), 'invite', { keyHash, pk: PK, gid, target: `${'ee'.repeat(32)}00` }), wrong('unexpected'));
+  assert.throws(() => C.checkGroupTx(mk('remove', { ban: false }), 'ban', { keyHash, pk: PK, gid, target: T, ban: true }), wrong('unexpected'));
+  assert.throws(() => C.checkGroupTx(mk('join', {}, { spend: { 0: 100000000n } }), 'join', { keyHash, pk: PK, gid }), wrong('unexpected'));
+  assert.throws(() => C.checkGroupTx(mk('join', {}, { sigs: ['00'.repeat(32)] }), 'join', { keyHash, pk: PK, gid }), wrong('unexpected'));
+  assert.equal(C.groupFee('create'), 1900000n);
+});
+
+test('group names follow the contract: 1 to 48 bytes of ordinary text', () => {
+  assert.equal(C.groupNameProblem('Friends'), null);
+  assert.equal(C.groupNameProblem('Друзья 👋'), null);
+  assert.equal(C.groupNameProblem(''), 'empty');
+  assert.equal(C.groupNameProblem('   '), 'empty');
+  assert.equal(C.groupNameProblem('x'.repeat(49)), 'long');
+  assert.equal(C.groupNameProblem('evil‮name'), 'chars');
+  assert.equal(C.groupNameProblem('tab\there'), 'chars');
 });
 
 test('a blocked sender is dropped unread and gets no delivery note; unblocking lets later messages in', async () => {

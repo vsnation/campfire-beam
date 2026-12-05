@@ -20,7 +20,7 @@ import { randomBytes, b64, unb64, PBKDF2_MIN_ITERATIONS } from './envelope.js';
 import { deriveSealKey, KDF_HKDF, KDF_PBKDF2 } from './contacts.js';
 import { prefixOf } from './wallet_scope.js';
 import { store as appStore } from './store.js';
-import { MAX_AGE_MS, isKey, isMsgId } from './chat_proto.js';
+import { MAX_AGE_MS, isKey, isMsgId, isConvKey } from './chat_proto.js';
 
 export const CHAT_DATA_INFO = 'beam-pwa-chat-v1';
 const KIND = 'beam-pwa-chat';
@@ -67,6 +67,8 @@ export function cleanMsg(m) {
   if (m.dir === 'in' && m.acked === true) out.acked = true;
   // Brought in from a chats file (lib/chat_backup.js mergeChats): drawn as such, never counted as written here.
   if (m.imported === true) out.imported = true;
+  // In a group: who wrote it (their chat key).
+  if (m.dir === 'in' && isKey(m.from)) out.from = m.from;
   return out;
 }
 
@@ -80,7 +82,7 @@ function cleanIndex(x) {
   if (x.blocked && typeof x.blocked === 'object') for (const [k, v] of Object.entries(x.blocked).slice(0, BLOCKED_MAX)) if (isKey(k) && Number.isSafeInteger(v)) out.blocked[k] = v;
   if (x.convs && typeof x.convs === 'object') {
     for (const [pk, c] of Object.entries(x.convs)) {
-      if (!isKey(pk) || !c || typeof c !== 'object') continue;
+      if (!isConvKey(pk) || !c || typeof c !== 'object') continue;
       out.convs[pk] = {
         name: typeof c.name === 'string' ? c.name : null,
         display: typeof c.display === 'string' ? c.display : '',
@@ -185,7 +187,7 @@ export class ChatVault {
   }
 
   async #conv(pk) {
-    if (!isKey(pk)) throw new ChatVaultError('malformed', 'key');
+    if (!isConvKey(pk)) throw new ChatVaultError('malformed', 'key');
     if (!this.#convs.has(pk)) {
       const id = await this.#convId(pk);
       const x = await this.#readRecord(`c:${id}`, this.keys.conv(id));

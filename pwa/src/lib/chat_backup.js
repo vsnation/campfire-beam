@@ -27,7 +27,7 @@
 // i18n-ignore-file: errors carry codes; the screens word them
 import { sealWithPassword, openWithPassword, EnvelopeError } from './envelope.js';
 import { cleanMsg, MESSAGES_MAX, CONVERSATIONS_MAX } from './chat_vault.js';
-import { isKey, BODY_MAX_CHARS, MAX_SKEW_MS } from './chat_proto.js';
+import { isConvKey, isGroupTo, displayText, BODY_MAX_CHARS, MAX_SKEW_MS } from './chat_proto.js';
 
 // Beam PWA's messages started in December 2026; an earlier date is not a real one.
 const EARLIEST_TS = Date.UTC(2026, 10, 1);
@@ -125,7 +125,7 @@ export function cleanChats(raw, now = Date.now()) {
   const seen = new Set();
   const convs = [];
   for (const c of raw.convs.slice(0, CONVERSATIONS_MAX)) {
-    if (!c || typeof c !== 'object' || !isKey(c.pk) || seen.has(c.pk) || !Array.isArray(c.msgs)) continue;
+    if (!c || typeof c !== 'object' || !isConvKey(c.pk) || seen.has(c.pk) || !Array.isArray(c.msgs)) continue;
     seen.add(c.pk);
     const ids = new Set();
     const msgs = [];
@@ -141,7 +141,9 @@ export function cleanChats(raw, now = Date.now()) {
       msgs.push(x);
     }
     if (!msgs.length) continue;
-    convs.push({ pk: c.pk, name: typeof c.name === 'string' && NAME_RE.test(c.name) ? c.name : null, display: typeof c.display === 'string' ? c.display.slice(0, 64) : '', msgs });
+    // a person's @name follows the name rule; a group's name is ordinary text (shown as text, never trusted)
+    const name = isGroupTo(c.pk) ? (typeof c.name === 'string' ? displayText(c.name).slice(0, 48) || null : null) : typeof c.name === 'string' && NAME_RE.test(c.name) ? c.name : null;
+    convs.push({ pk: c.pk, name, display: typeof c.display === 'string' ? c.display.slice(0, 64) : '', msgs });
   }
   return { v: CHATS_FILE_VERSION, convs };
 }

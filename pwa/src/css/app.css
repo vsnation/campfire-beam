@@ -1369,3 +1369,16 @@ details.more.card { padding: 12px 16px; }
    that arrived on this device. */
 .bubble .meta .from-file { display: inline-flex; opacity: 0.75; }
 .bubble .meta .from-file svg { width: 11px; height: 11px; }
+
+/* Groups: the badge carries the group icon; in a group a message names who wrote it, in their colour. */
+.avatar.group svg { width: 55%; height: 55%; }
+.bubble .sender { font-size: 12.5px; font-weight: 700; margin: 0 0 2px; color: color-mix(in srgb, hsl(var(--av-h, 170) 65% 50%) 70%, var(--text)); }
+.bubble .sender[data-hue="0"] { --av-h: 170; } .bubble .sender[data-hue="1"] { --av-h: 205; } .bubble .sender[data-hue="2"] { --av-h: 260; } .bubble .sender[data-hue="3"] { --av-h: 300; }
+.bubble .sender[data-hue="4"] { --av-h: 340; } .bubble .sender[data-hue="5"] { --av-h: 20; } .bubble .sender[data-hue="6"] { --av-h: 140; } .bubble .sender[data-hue="7"] { --av-h: 230; }
+.row.invite { display: flex; align-items: center; gap: 10px; }
+.row.invite .btn { flex: none; width: auto; min-height: 36px; padding: 6px 12px; }
+.row.choice { display: flex; align-items: center; gap: 12px; width: 100%; padding: 12px 16px; border: 0; background: none; color: var(--text); font: inherit; text-align: left; cursor: pointer; }
+.row.choice + .row.choice { border-top: 1px solid var(--border); }
+.row.choice.on .t { color: var(--on-secondary); }
+.row.choice svg { width: 20px; height: 20px; flex: none; }
+.row[data-testid="group-open-row"] .btn { flex: none; width: auto; min-height: 36px; padding: 6px 14px; }
