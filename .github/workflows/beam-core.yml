@@ -13,7 +13,7 @@ on:
       release_tag:
         description: 'Pre-release to publish the binaries to'
         required: true
-        default: 'beam-core-7.5.14548-cf1'
+        default: 'beam-core-7.5.14548-cf2'
 
 permissions:
   contents: read
@@ -127,6 +127,10 @@ jobs:
           path: dist/
 
   publish:
+    # One publish at a time across both pipelines: each rewrites the release's SHA256SUMS.txt.
+    concurrency:
+      group: beam-core-release
+      cancel-in-progress: false
     needs: [linux, windows, macos]
     runs-on: ubuntu-24.04
     permissions:
@@ -149,13 +153,18 @@ jobs:
           fi
           touch SHA256SUMS.txt
           # This run's lines first, then the release's: a stable unique sort keeps the first line per file.
-          cat SHA256SUMS-*.txt SHA256SUMS.txt | sort -s -u -k2,2 > SHA256SUMS.merged
+          # (Windows lines carry a binary-mode '*' before the name: the same file must not get two lines.)
+          cat SHA256SUMS-*.txt SHA256SUMS.txt | sed 's/ \*/  /' | sort -s -u -k2,2 > SHA256SUMS.merged
           rm SHA256SUMS-*.txt
           mv SHA256SUMS.merged SHA256SUMS.txt
           sha256sum -c --ignore-missing SHA256SUMS.txt
           notes="Campfire's BEAM core, tag beam-7.5.14548 + scripts/beam/core/patches, built and verified by run ${GITHUB_RUN_ID} (commit ${GITHUB_SHA}). Not an app: the Campfire builds pin these SHA-256."
           if gh release view "$TAG" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-            gh release upload "$TAG" -R "$GITHUB_REPOSITORY" --clobber ./*
+            # A published file is never replaced: builds are not byte-for-byte reproducible, and the app pins
+            # these exact files. A name already there fails the upload (publish to a new tag instead). Only the
+            # list of hashes is replaced, after every file went up.
+            gh release upload "$TAG" -R "$GITHUB_REPOSITORY" $(ls | grep -vx SHA256SUMS.txt)
+            gh release upload "$TAG" -R "$GITHUB_REPOSITORY" --clobber SHA256SUMS.txt
           else
             gh release create "$TAG" -R "$GITHUB_REPOSITORY" --prerelease \
               --target "$GITHUB_SHA" --title "BEAM core 7.5.14548 for Campfire ($TAG)" \

@@ -1,5 +1,10 @@
 name: Test
-on: [pull_request]
+# Upstream's Stack Wallet tests, in upstream's container image. Pull requests into this fork's BEAM line
+# (branch beam) are tested by the BEAM workflow (beam.yaml) instead; the image is not published here, so this
+# job could only fail there.
+on:
+  pull_request:
+    branches-ignore: [beam]
 jobs:
   test:
     runs-on: ubuntu-24.04
