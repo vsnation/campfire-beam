@@ -57,10 +57,10 @@ jobs:
           import json, sys
           m = json.load(open('scripts/beam/core/manifest.json'))
           bad = [(p, b, v['version']) for p, bins in m.items()
-                 for b, v in bins.items() if v.get('version') != '7.5.14493']
+                 for b, v in bins.items() if v.get('version') != '7.5.14548']
           if bad:
               sys.exit(f'non-HF6 pins: {bad}')
-          print('all pins are 7.5.14493')
+          print('all pins are 7.5.14548')
           PY
 
   test:

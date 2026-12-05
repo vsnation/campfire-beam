@@ -116,7 +116,7 @@ void main() {
           );
           expect(
             (fromBuild[binary] as Map)['version'],
-            '7.5.14493',
+            '7.5.14548',
             reason: 'HF6-capable release ($platform/$binary)',
           );
         }

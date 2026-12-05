@@ -12,7 +12,7 @@
 /// extension (`beam-wallet`, `wallet-api`, `beam-node`).
 ///
 /// These are the Campfire builds from `scripts/beam/core` (tag
-/// `beam-7.5.14493`, version 7.5.14493, `the project notes`): wallet-api
+/// `beam-7.5.14548`, version 7.5.14548, `the project notes`): wallet-api
 /// and beam-node listen on 127.0.0.1 only, and wallet-api accepts
 /// `--privileged_shader_sha256`. `BeamBinaries` hashes a binary before every
 /// launch and refuses anything not pinned. Nothing is downloaded or updated
@@ -28,35 +28,35 @@ const bool kBeamCoreSupportsSocks = false;
 const Map<String, Map<String, String>> kBeamBinaryManifest = {
   'macos-arm64': {
     'beam-wallet':
-        '7c982d03134a05435d237f85f762381303d99e0008721f59fbe8b806e489e1bc',
+        '5b1abda5be30bf8da5bfa76569b9c6c3da63b3f3ce37138a913acfdf4bbfec68',
     'wallet-api':
-        'fd9b912eea5f59228ef8630725765ad7d50fedf69fca348bd80982d5cb4036cb',
+        '57d129ac50e66774d65af6ff01400c0fa19251ef4beb746705a392d8bb4cee7e',
     'beam-node':
-        '8fb4dd9ac7c7bc95d7f0bf2ab067fe6f646b53b38cab96b22e3433b65de7ad6b',
+        '0c958fcb53cd55187f3563f1e4eb1c725092a7372fe4f2afab8716d65cafc4d2',
   },
   'linux-arm64': {
     'beam-wallet':
-        '400d460025f4b7aa7cef35ee8882d41b01cbcda19dee457802663a8bf0b56697',
+        '0764e74f50aac74302c420c9b7378703084d24fd398f3c241580bc87ec5008bc',
     'wallet-api':
-        '20230bc35f9aa7d8e406a746a556f1e7acffa12ebdb4cc445fe2fccadc21ec9a',
+        'f13a9fbb187f2124ad4ef542d62c669665344cec66c17a79b25eaad2b0c6989c',
     'beam-node':
-        '6c1c43ec9d8aff2d5f793d993491cda7cc04b66f7fecc1d29b8e0242666d5a61',
+        'e8afb073af8406fa7ebb361275da19177d642c6d310249cec412b38506194196',
   },
   'linux-x86_64': {
     'beam-wallet':
-        '403f34e65b88510b4dd6f900f5cb385e5b8d6e95b6958badd14af715e080444b',
+        '5f884c7f2b323cd7072cbd23e853385e93e76d45c3a526802854a230ab8edac5',
     'wallet-api':
-        '166f26ab35ef32a6f74170fa0dc3c0bcf107ba23e9cd732fdd0efae47c990048',
+        'ec7a16c94f9d95993e3359da2057d5c718642a6ec5fa1a4038d9b73b32c584a4',
     'beam-node':
-        '8a88a3f671459d95b759c4239397cdab629b452f9db7394748da75abc20bc7d4',
+        '1cb168c36250281dbc56c6b1fd824c2a9523d827ac14c627d793319b705c475d',
   },
   'windows-x86_64': {
     'beam-wallet':
-        'a5acd1258a2bbda59f16f798cf11505d5df2b1d5b2e5ab8cfcf156e37d18da44',
+        '08fcd4c820b4a9f5e3883ab98e23631d9c633d51cfb413796cf04524fd062350',
     'wallet-api':
-        'f9866d2be93d0528826347629105ea177e495f1fe16982c5e98ce4a5e3edf201',
+        '58f6bfb1855b4abea54e09715d8f196fcd05ab76bffa3e4b20071859cbb2fd71',
     'beam-node':
-        'c999ee432cd155cf21adcd9135c2c697b30adda173e55454adea870bd43f79d1',
+        'e81cdf7efad121bbc91c4a57343c53d89aa0842b35f28ddd584b03c00d833b1f',
   },
   // Android: beam-wallet (create/restore) and wallet-api; phones never run
   // the private node. Packaged as jniLibs/<abi>/libbeam_wallet.so and
@@ -64,15 +64,15 @@ const Map<String, Map<String, String>> kBeamBinaryManifest = {
   // (scripts/beam/core/android/build_wallet_api.sh, the project notes).
   'android-arm64': {
     'beam-wallet':
-        '735c63507df14069a374121f768cd0ecbbc63086055e6daaebd14aa887291e08',
+        'fd2594f6978a6a1c93a5994df6e3178b537f328dea9456cb78ed81351cd1c14c',
     'wallet-api':
-        '54696bbabae9abae8dc516648a8b74ddab8a5b472da93d8f3ba1695020c0c8c7',
+        'ac00d9006a0086de0a211214e23f1b702cd4617b99b06ac544e5a322dc42647f',
   },
   'android-x86_64': {
     'beam-wallet':
-        '4732cf6a282d9fc0c7525a533289ebabf8a5d5714ee190ddc461edead3ab60dd',
+        '84e1dbccb4749513ae96812f3fdcfd12e3165486f672fdaa028f5ad22ff85bfb',
     'wallet-api':
-        'da18f333c8871d7d55abfafb6ffc71e5ffc161ca408102bfdc8b30abc4018a06',
+        '3f730dd8c84ddbeee675b71c61a0c859b64897ee60bb998742ff2f98c450f29e',
   },
 };
 
