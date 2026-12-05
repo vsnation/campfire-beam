@@ -31,6 +31,12 @@ import { RequestSanitizer, DEFAULT_REQUEST_LIMITS } from './sanitizer.js';
 import { checkContractData, checkRebuild, PolicyRefusal, signRefusalOf, refusalError } from './policy.js';
 import { t } from '../i18n.js';
 
+/** A stored SBBS message that is one of Beam PWA's messages (any version of the format). */
+export function isChatMessage(m) {
+  const body = m && m.message;
+  return Boolean(body) && typeof body === 'object' && !Array.isArray(body) && Object.prototype.hasOwnProperty.call(body, 'pwachat');
+}
+
 export class DappSession {
   /**
    * @param {object} o
@@ -140,6 +146,12 @@ export class DappSession {
         const ok = await this.confirmSign({ appName: this.appName, message: params.message });
         if (!ok || this.closed) throw new RpcError(RPC.userRejected);
         return this.forward(method, params);
+      }
+      case 'read_messages': {
+        // The wallet keeps every app's SBBS messages in one table. Beam PWA's own messages (lib/chat_proto.js)
+        // are private conversations: no dApp sees them, not even that they exist.
+        const r = await this.forward(method, params);
+        return Array.isArray(r) ? r.filter((m) => !isChatMessage(m)) : r;
       }
       case 'wallet_status':
       case 'calc_change':

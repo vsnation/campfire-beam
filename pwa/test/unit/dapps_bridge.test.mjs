@@ -8,7 +8,7 @@ import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { frameCsp, frameHeaders, frameDocument, frameRouteFor, parsePolicySegment, policySegment, remoteMaskFor, REMOTE_ORIGINS, FRAME_ROUTE, newNonce } from '../../src/lib/dapps/frame_policy.js';
 import { validateFrameMessage } from '../../src/lib/dapps/messages.js';
-import { DappSession } from '../../src/lib/dapps/session.js';
+import { DappSession, isChatMessage } from '../../src/lib/dapps/session.js';
 import { invokeData, invokeEntry } from './helpers/invoke_builder.mjs';
 import { BANS_CID } from '../../src/lib/dapps/policy.js';
 
@@ -213,3 +213,20 @@ test('runner: messages posted to the wallet window, or malformed ones on the por
   delete globalThis.document;
 });
 
+
+test("session: a dApp's read_messages never shows Beam PWA's own messages", async () => {
+  const stored = [
+    { id: 1, timestamp: 1, sender: 'aa', message: { hello: 'dapp' } },
+    { id: 2, timestamp: 2, sender: 'bb', message: { pwachat: 1, k: 'dm', body: 'private' } },
+    { id: 3, timestamp: 3, sender: 'cc', message: { pwachat: 9 } },
+    { id: 4, timestamp: 4, sender: 'dd', message: ['pwachat'] },
+  ];
+  const app = { calls: [], async call(method, params) { this.calls.push({ method, params }); return structuredClone(stored); } };
+  const s = new DappSession({ appName: 'x', app, confirmSign: async () => true, apiVersion: '7.4' });
+  const r = parse(await s.handle(req(1, 'read_messages', { all: true })));
+  assert.deepEqual(r.result.map((m) => m.id), [1, 4]);
+  assert.ok(!JSON.stringify(r).includes('private'));
+  assert.equal(isChatMessage({ message: { pwachat: 1 } }), true);
+  assert.equal(isChatMessage({ message: 'pwachat' }), false);
+  assert.equal(isChatMessage(null), false);
+});

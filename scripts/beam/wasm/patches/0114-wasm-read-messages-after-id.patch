@@ -1,0 +1,107 @@
+Campfire wasm patch 0114: read_messages "after": rows past an id, oldest first, the read pointer untouched.
+
+WalletDB::readIMs moves m_lastReadIMId on every call, all=true included, and every app on the
+wallet shares it. So one app's read made the next all=false read of another app (the Beam PWA
+messages) miss what came in between; all=true instead returns the whole history on every poll.
+read_messages now also takes "after" (an id) and "count" (1..1000, default 200): rows with a
+larger id, oldest first, without reading or moving the pointer. Without "after" nothing changes.
+
+diff --git a/wallet/api/v7_4/v7_4_api_defs.h b/wallet/api/v7_4/v7_4_api_defs.h
+index 7a3493faa..9a8e5fee0 100644
+--- a/wallet/api/v7_4/v7_4_api_defs.h
++++ b/wallet/api/v7_4/v7_4_api_defs.h
+@@ -39,6 +39,11 @@ namespace beam::wallet
+     struct ReadSbbsMessages
+     {
+         bool all = false;
++        // Campfire patch 0114: "after": rows with a larger id, oldest first, at most "count"; the shared
++        // read pointer is neither used nor moved.
++        bool hasAfter = false;
++        uint32_t after = 0;
++        uint32_t count = 200;
+         struct Response
+         {
+             std::vector<InstantMessage> messages;
+diff --git a/wallet/api/v7_4/v7_4_api_handle.cpp b/wallet/api/v7_4/v7_4_api_handle.cpp
+index 2914b0380..e6f304da4 100644
+--- a/wallet/api/v7_4/v7_4_api_handle.cpp
++++ b/wallet/api/v7_4/v7_4_api_handle.cpp
+@@ -24,6 +24,9 @@ namespace beam::wallet
+ 
+     void V74Api::onHandleReadSbbsMessages(const JsonRpcId& id, ReadSbbsMessages&& req)
+     {
+-        doResponse(id, ReadSbbsMessages::Response{ getWalletDB()->readIMs(req.all)});
++        if (req.hasAfter)
++            doResponse(id, ReadSbbsMessages::Response{ getWalletDB()->readIMsAfter(req.after, req.count)});
++        else
++            doResponse(id, ReadSbbsMessages::Response{ getWalletDB()->readIMs(req.all)});
+     }
+ }
+diff --git a/wallet/core/wallet_db.cpp b/wallet/core/wallet_db.cpp
+index 8f17e146a..8bdc68914 100644
+--- a/wallet/core/wallet_db.cpp
++++ b/wallet/core/wallet_db.cpp
+@@ -5352,6 +5352,21 @@ namespace beam::wallet
+         return messages;
+     }
+ 
++    std::vector<InstantMessage> WalletDB::readIMsAfter(uint32_t id, uint32_t nMax)
++    {
++        std::vector<InstantMessage> messages;
++        sqlite::Statement stm(this, "SELECT * FROM " IM_NAME " WHERE ID > ?1 ORDER BY ID ASC LIMIT ?2;");
++        stm.bind(1, id);
++        stm.bind(2, nMax);
++        while (stm.step())
++        {
++            auto& message = messages.emplace_back();
++            int colIdx = 0;
++            ENUM_IM_FIELDS(STM_GET_LIST, NOSEP, message);
++        }
++        return messages;
++    }
++
+     std::vector<InstantMessage> WalletDB::readIMs(const WalletID& counterpart)
+     {
+         std::vector<InstantMessage> messages;
+diff --git a/wallet/core/wallet_db.h b/wallet/core/wallet_db.h
+index 7e6e3169d..0f8f6cb48 100644
+--- a/wallet/core/wallet_db.h
++++ b/wallet/core/wallet_db.h
+@@ -636,6 +636,8 @@ namespace beam::wallet
+         // IM
+         virtual void storeIM(Timestamp time, const WalletID& counterpart, const WalletID& mySbbs, const std::string& message, bool isIncome, bool isRead) = 0;
+         virtual std::vector<InstantMessage> readIMs(bool all = false) = 0;
++        // rows with an id above `id`, oldest first, at most nMax; the read pointer is left alone
++        virtual std::vector<InstantMessage> readIMsAfter(uint32_t id, uint32_t nMax) = 0;
+         virtual std::vector<InstantMessage> readIMs(const WalletID& counterpart) = 0;
+         virtual std::vector<std::pair<WalletID, bool>> getChats() = 0;
+         virtual void markIMsasRead(const std::vector<std::pair<Timestamp, WalletID>>& ims) = 0;
+@@ -816,6 +818,7 @@ namespace beam::wallet
+ 
+         void storeIM(Timestamp time, const WalletID& counterpart, const WalletID& mySbbs, const std::string& message, bool isIncome, bool isRead) override;
+         std::vector<InstantMessage> readIMs(bool all = false) override;
++        std::vector<InstantMessage> readIMsAfter(uint32_t id, uint32_t nMax) override;
+         std::vector<InstantMessage> readIMs(const WalletID& counterpart) override;
+         std::vector<std::pair<WalletID, bool>> getChats() override;
+         void markIMsasRead(const std::vector<std::pair<Timestamp, WalletID>>& ims) override;
+diff --git a/wallet/api/v7_4/v7_4_api_parse.cpp b/wallet/api/v7_4/v7_4_api_parse.cpp
+--- a/wallet/api/v7_4/v7_4_api_parse.cpp
++++ b/wallet/api/v7_4/v7_4_api_parse.cpp
+@@ -64,6 +64,17 @@
+     {
+         message.all = *all;
+     }
++    if (auto after = getOptionalParam<uint32_t>(params, "after"))
++    {
++        message.hasAfter = true;
++        message.after = *after;
++    }
++    if (auto count = getOptionalParam<uint32_t>(params, "count"))
++    {
++        if (!*count || *count > 1000)
++            throw jsonrpc_exception(ApiError::InvalidParamsJsonRpc, "count must be 1..1000");
++        message.count = *count;
++    }
+     return std::make_pair(std::move(message), MethodInfo());
+ }
+ 
