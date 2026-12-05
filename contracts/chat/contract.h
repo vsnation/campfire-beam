@@ -56,6 +56,10 @@ namespace PwaChat
         static const uint8_t s_Invite = 8;     // group id + key -> Invite
         static const uint8_t s_Offer = 9;      // group id -> key the creator role is offered to
         static const uint8_t s_User = 10;      // key -> how many groups it is in
+        // The same records again, key first, so a wallet lists its own groups and invites by prefix
+        // instead of reading every membership in the contract.
+        static const uint8_t s_MyGroup = 11;   // key + group id -> 1 (the role is in the member record)
+        static const uint8_t s_MyInvite = 12;  // key + group id -> 1
     };
 
     struct Role
@@ -81,6 +85,7 @@ namespace PwaChat
     {
         PubKey m_Owner;
         Amount m_FeeLp;
+        PubKey m_NextOwner;   // offered the owner role (zero: no offer); it takes effect when that key accepts
     };
 
     struct NameKey { uint8_t m_Tag = Tags::s_Name; NameText m_Name; };
@@ -118,7 +123,8 @@ namespace PwaChat
     };
 
     struct BanKey { uint8_t m_Tag = Tags::s_Ban; HashValue m_Gid; PubKey m_Pk; };
-    struct Ban { PubKey m_By; Height m_h; };
+    // m_Role: the role of whoever set the ban, at the time. Lifting it takes at least that role.
+    struct Ban { PubKey m_By; Height m_h; uint8_t m_Role; };
 
     struct InviteKey { uint8_t m_Tag = Tags::s_Invite; HashValue m_Gid; PubKey m_Pk; };
     struct Invite { PubKey m_By; Height m_h; };
@@ -126,6 +132,8 @@ namespace PwaChat
     struct OfferKey { uint8_t m_Tag = Tags::s_Offer; HashValue m_Gid; };
     struct UserKey { uint8_t m_Tag = Tags::s_User; PubKey m_Pk; };
     struct User { uint32_t m_Groups; };
+    struct MyGroupKey { uint8_t m_Tag = Tags::s_MyGroup; PubKey m_Pk; HashValue m_Gid; };
+    struct MyInviteKey { uint8_t m_Tag = Tags::s_MyInvite; PubKey m_Pk; HashValue m_Gid; };
 
     namespace Method
     {
@@ -138,6 +146,7 @@ namespace PwaChat
 
         // --- owner (the fee only; the owner can never move funds or names)
         struct SetFee { static const uint32_t s_iMethod = 2; Amount m_FeeLp; };
+        // offers the owner role (zero withdraws the offer); the new key takes it with AcceptOwner
         struct SetOwner { static const uint32_t s_iMethod = 3; PubKey m_Owner; };
 
         // --- names
@@ -198,6 +207,7 @@ namespace PwaChat
         struct OfferCreator { static const uint32_t s_iMethod = 16; PubKey m_Pk; HashValue m_Gid; PubKey m_Target; };
         struct AcceptCreator { static const uint32_t s_iMethod = 17; PubKey m_Pk; HashValue m_Gid; };
         struct DeleteGroup { static const uint32_t s_iMethod = 18; PubKey m_Pk; HashValue m_Gid; };
+        struct AcceptOwner { static const uint32_t s_iMethod = 19; };
     }
 
 #pragma pack (pop)
@@ -225,10 +235,11 @@ namespace PwaChat
 
     // The lookalike form: 0->o, 1/i->l, 5->s, "rn"->m, "vv"->w, underscores dropped. Two names with the same
     // form cannot both exist, so @alice_1 cannot sit next to @aliceil.
+    // Underscores go first, so "ar_nold" and "arnold" meet; then single letters, then pairs.
     inline void Skeleton(NameText& out, const NameText& t)
     {
-        for (uint32_t i = 0; i < s_NameMax; i++) out.m_sz[i] = 0;
-        uint32_t o = 0;
+        char tmp[s_NameMax];
+        uint32_t n = 0;
         for (uint32_t i = 0; i < s_NameMax && t.m_sz[i]; i++)
         {
             char c = t.m_sz[i];
@@ -236,15 +247,49 @@ namespace PwaChat
             if (c == '0') c = 'o';
             else if (c == '1' || c == 'i') c = 'l';
             else if (c == '5') c = 's';
-            char n = (i + 1 < s_NameMax) ? t.m_sz[i + 1] : 0;
-            if (c == 'r' && n == 'n') { c = 'm'; i++; }
-            else if (c == 'v' && n == 'v') { c = 'w'; i++; }
+            tmp[n++] = c;
+        }
+        for (uint32_t i = 0; i < s_NameMax; i++) out.m_sz[i] = 0;
+        uint32_t o = 0;
+        for (uint32_t i = 0; i < n; i++)
+        {
+            char c = tmp[i];
+            char nx = (i + 1 < n) ? tmp[i + 1] : 0;
+            if (c == 'r' && nx == 'n') { c = 'm'; i++; }
+            else if (c == 'v' && nx == 'v') { c = 'w'; i++; }
             out.m_sz[o++] = c;
         }
     }
 
+    // Spaces of any width: allowed between words, but a text of nothing else is refused.
+    inline bool IsSpace(uint32_t cp)
+    {
+        return cp == 0x20 || cp == 0xa0 || cp == 0x1680 || (cp >= 0x2000 && cp <= 0x200a) || cp == 0x202f || cp == 0x205f || cp == 0x3000;
+    }
+
+    // Characters that show nothing (or change how the text around them reads).
+    inline bool IsHidden(uint32_t cp)
+    {
+        if (cp >= 0x80 && cp <= 0x9f) return true;                     // C1 controls
+        if (cp == 0xad || cp == 0x034f || cp == 0x061c) return true;    // soft hyphen, grapheme joiner, Arabic mark
+        if (cp == 0x115f || cp == 0x1160 || cp == 0x3164 || cp == 0xffa0) return true; // Hangul fillers
+        if (cp == 0x17b4 || cp == 0x17b5) return true;                  // Khmer inherent vowels
+        if (cp >= 0x180b && cp <= 0x180f) return true;                  // Mongolian selectors, vowel separator
+        if (cp >= 0x200b && cp <= 0x200f) return true;                  // zero-width, direction marks
+        if (cp >= 0x2028 && cp <= 0x202e) return true;                  // separators, embeddings, overrides
+        if (cp >= 0x2060 && cp <= 0x206f) return true;                  // joiners, isolates, invisible operators
+        if (cp == 0x2800) return true;                                  // blank braille
+        if (cp >= 0xfe00 && cp <= 0xfe0f) return true;                  // variation selectors
+        if (cp == 0xfeff) return true;                                  // BOM
+        if (cp >= 0xfff9 && cp <= 0xfffb) return true;                  // interlinear annotation
+        if (cp >= 0x1d173 && cp <= 0x1d17a) return true;                // musical formatting
+        if (cp >= 0xe0000 && cp <= 0xe0fff) return true;                // tags, variation selectors supplement
+        return false;
+    }
+
     // UTF-8, well formed, no control characters, no direction overrides, no invisible characters; zero
-    // padding only after the end. bNonEmpty: at least one byte.
+    // padding only after the end; when not empty, at least one character that is not a space.
+    // bNonEmpty: at least one byte.
     template <uint32_t nMax>
     inline bool IsValidText(const char (&sz)[nMax], bool bNonEmpty)
     {
@@ -253,6 +298,7 @@ namespace PwaChat
         for (uint32_t i = n; i < nMax; i++) if (sz[i]) return false;
         if (bNonEmpty && !n) return false;
 
+        bool bVisible = false;
         const uint8_t* p = (const uint8_t*) sz;
         for (uint32_t i = 0; i < n; )
         {
@@ -260,6 +306,7 @@ namespace PwaChat
             if (c < 0x80)
             {
                 if (c < 0x20 || c == 0x7f) return false;
+                if (c != 0x20) bVisible = true;
                 i++;
                 continue;
             }
@@ -279,26 +326,21 @@ namespace PwaChat
             if ((len == 2 && cp < 0x80) || (len == 3 && cp < 0x800) || (len == 4 && cp < 0x10000)) return false;
             if (cp >= 0xd800 && cp <= 0xdfff) return false;
             if (cp > 0x10ffff) return false;
-            // C1 controls, zero-width and direction marks, embeddings/overrides/isolates, word joiners, BOM
-            if (cp >= 0x80 && cp <= 0x9f) return false;
-            if (cp == 0xad || cp == 0x061c || cp == 0x180e) return false;
-            if (cp >= 0x200b && cp <= 0x200f) return false;
-            if (cp >= 0x2028 && cp <= 0x202e) return false;
-            if (cp >= 0x2060 && cp <= 0x206f) return false;
-            if (cp == 0xfeff) return false;
-            if (cp >= 0xfff9 && cp <= 0xfffb) return false;
-            if (cp >= 0xe0000 && cp <= 0xe007f) return false;
+            if (IsHidden(cp)) return false;
+            if (!IsSpace(cp)) bVisible = true;
             i += len;
         }
-        return true;
+        return !n || bVisible;
     }
 
-    // Channel below the SBBS maximum (upper 6 bytes zero), key not zero (its curve validity is checked too).
+    // The channel every BEAM wallet gives an address: the key's first 8 bytes, big-endian, mod 1024
+    // (WalletID::SetChannelFromPk). So the channel follows from the key, and an address is unique exactly
+    // when its key is. Key not zero (its curve validity is checked too).
     inline bool IsValidAddrShape(const Addr& a)
     {
+        static_assert(s_MaxWalletChannels == 1024, "the channel is the key's bytes 6..7, low 10 bits");
         for (uint32_t i = 0; i < 6; i++) if (a.m_p[i]) return false;
-        uint32_t ch = ((uint32_t) a.m_p[6] << 8) | a.m_p[7];
-        if (ch >= s_MaxWalletChannels) return false;
+        if (a.m_p[6] != (a.m_p[8 + 6] & 3) || a.m_p[7] != a.m_p[8 + 7]) return false;
         for (uint32_t i = 8; i < 40; i++) if (a.m_p[i]) return true;
         return false;
     }

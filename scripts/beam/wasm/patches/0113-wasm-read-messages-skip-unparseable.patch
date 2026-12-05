@@ -1,0 +1,33 @@
+Campfire wasm patch 0113: read_messages skips a stored message that is not JSON instead of failing.
+
+WalletDB::storeIM keeps whatever bytes an incoming InstantSbbsMessage carries (wallet.cpp
+OnSpecialMsg), and anyone who knows one of the wallet's addresses can send one. V74Api's
+read_messages response ran json::parse on every row and threw on the first bad one, so the
+whole call failed: with all=true on every call from then on, with all=false losing every
+message read in that batch (readIMs moves the read pointer before the response is built).
+The Beam PWA messenger publishes its chat address in a contract, so this is one message away.
+Unparseable rows are now left out of the answer; the row stays in the database.
+
+diff --git a/wallet/api/v7_4/v7_4_api_parse.cpp b/wallet/api/v7_4/v7_4_api_parse.cpp
+index d65b3c81c..1c23896f7 100644
+--- a/wallet/api/v7_4/v7_4_api_parse.cpp
++++ b/wallet/api/v7_4/v7_4_api_parse.cpp
+@@ -77,12 +77,17 @@ void V74Api::getResponse(const JsonRpcId& id, const ReadSbbsMessages::Response&
+     };
+     for (auto& message : res.messages)
+     {
++        // Anyone who knows an address can store any bytes here. One row that is not JSON made
++        // json::parse throw, failing every read_messages after it (with all=true, forever).
++        auto body = json::parse(message.m_message, nullptr, false);
++        if (body.is_discarded())
++            continue;
+         msg["result"].push_back(
+             {
+                 {"id", message.m_id},
+                 {"timestamp", message.m_timestamp},
+                 {"sender", std::to_string(message.m_counterpart)},
+-                {"message", json::parse(message.m_message)}
++                {"message", std::move(body)}
+             });
+     }
+ }

@@ -21,22 +21,22 @@ namespace
 
     // BVM charge each call declares (units; the fee is 10 groth a unit, at least 0.01 BEAM). Measured with
     // the native test harness (test/chat_test.cpp) and given headroom.
-    const uint32_t s_ChargeRegister = 245000;
+    const uint32_t s_ChargeRegister = 280000;
     const uint32_t s_ChargeUpdateProfile = 195000;
     const uint32_t s_ChargeRelease = 160000;
-    const uint32_t s_ChargeCreateGroup = 160000;
+    const uint32_t s_ChargeCreateGroup = 180000;
     const uint32_t s_ChargeUpdateGroup = 140000;
-    const uint32_t s_ChargeInvite = 115000;
-    const uint32_t s_ChargeUninvite = 65000;
-    const uint32_t s_ChargeJoin = 210000;
-    const uint32_t s_ChargeLeave = 170000;
+    const uint32_t s_ChargeInvite = 135000;
+    const uint32_t s_ChargeUninvite = 90000;
+    const uint32_t s_ChargeJoin = 250000;
+    const uint32_t s_ChargeLeave = 185000;
     const uint32_t s_ChargeRemove = 235000;
     const uint32_t s_ChargeUnban = 90000;
     const uint32_t s_ChargeSetRole = 90000;
     const uint32_t s_ChargeOffer = 95000;
     const uint32_t s_ChargeAccept = 200000;
-    const uint32_t s_ChargeDelete = 170000;
-    const uint32_t s_ChargeOwner = 70000;
+    const uint32_t s_ChargeDelete = 205000;
+    const uint32_t s_ChargeOwner = 100000;
     const uint32_t s_ChargeCtor = 100000;
 
 #pragma pack (push, 1)
@@ -70,17 +70,44 @@ namespace
 
     void OwnerMaterial(OwnerKeyMaterial& km) { Env::Memcpy(km.m_sz, "pwa-chat.owner", sizeof(km.m_sz)); }
 
-    // a hex argument into a fixed zero-padded text field; false when absent-but-required or too long
+    // The byte length of a hex argument: 0 when absent or empty, -1 when it is not plain hex of whole bytes.
+    // (The host's DocGetBlob reports half the digits rounded down, and parses only as many as asked: an odd
+    // digit count, or one digit too many, would otherwise pass with the last digit dropped.)
+    int32_t HexBytes(const char* szName)
+    {
+        char sz[3];
+        uint32_t t = Env::DocGetText(szName, sz, sizeof(sz)); // with the terminator
+        if (t <= 1)
+            return 0;
+        uint32_t n = t - 1;
+        if (n & 1)
+            return -1;
+        if (sz[0] == '0' && (sz[1] == 'x' || sz[1] == 'X'))
+            return -1;
+        return (int32_t) (n / 2);
+    }
+
+    // exactly n bytes of hex, every digit parsed
+    bool GetHexExact(const char* szName, void* p, uint32_t n)
+    {
+        if (HexBytes(szName) != (int32_t) n)
+            return false;
+        return Env::DocGetBlob(szName, p, n) == n;
+    }
+
+    // a hex argument into a fixed zero-padded text field; false when absent-but-required, too long or not hex
     template <uint32_t n>
     bool GetHexText(const char* szName, char (&out)[n], bool bRequired)
     {
         Env::Memset(out, 0, n);
-        uint32_t len = Env::DocGetBlob(szName, nullptr, 0);
+        int32_t len = HexBytes(szName);
+        if (len < 0)
+            return false;
         if (!len)
             return !bRequired;
-        if (len > n)
+        if ((uint32_t) len > n)
             return false;
-        return Env::DocGetBlob(szName, out, len) == len;
+        return GetHexExact(szName, out, (uint32_t) len);
     }
 
     bool GetName(const char* szName, NameText& t)
@@ -100,10 +127,10 @@ namespace
     {
         Env::Memset(&a, 0, sizeof(a));
         uint8_t buf[sizeof(Addr) + 1];
-        uint32_t len = Env::DocGetBlob(szName, nullptr, 0);
-        if (!len || len > sizeof(Addr))
+        int32_t len = HexBytes(szName);
+        if (len <= 0 || (uint32_t) len > sizeof(Addr))
             return false;
-        if (Env::DocGetBlob(szName, buf, len) != len)
+        if (!GetHexExact(szName, buf, (uint32_t) len))
             return false;
         Env::Memcpy(a.m_p + sizeof(Addr) - len, buf, len);
         return IsValidAddrShape(a);
@@ -185,11 +212,11 @@ namespace
         Env::DocAddNum("deleted", (uint32_t) g.m_Deleted);
     }
 
-    void AddMemberName(const ContractID& cid, const PubKey& pk)
+    void AddMemberName(const ContractID& cid, const PubKey& pk, const char* szField = "name")
     {
         NameText name;
         if (NameOf(cid, pk, name))
-            AddText("name", name.m_sz);
+            AddText(szField, name.m_sz);
     }
 
     // a call signed by this wallet's chat key
@@ -206,7 +233,7 @@ namespace
 
     bool GetGid(HashValue& gid)
     {
-        if (Env::DocGetBlob("gid", &gid, sizeof(gid)) == sizeof(gid))
+        if (GetHexExact("gid", &gid, sizeof(gid)))
             return true;
         OnError("gid: 32 bytes hex");
         return false;
@@ -214,7 +241,7 @@ namespace
 
     bool GetPk(const char* sz, PubKey& pk)
     {
-        if (Env::DocGetBlob(sz, &pk, sizeof(pk)) == sizeof(pk))
+        if (GetHexExact(sz, &pk, sizeof(pk)))
             return true;
         OnError("key: 33 bytes hex");
         return false;
@@ -369,6 +396,7 @@ BEAM_EXPORT void Method_0()
         { Env::DocGroup g("owner_key"); }
         { Env::DocGroup g("set_fee"); Env::DocAddText("cid", "ContractID"); Env::DocAddText("fee_lp", "Amount"); }
         { Env::DocGroup g("set_owner"); Env::DocAddText("cid", "ContractID"); Env::DocAddText("owner", "PubKey"); }
+        { Env::DocGroup g("accept_owner"); Env::DocAddText("cid", "ContractID"); }
         { Env::DocGroup g("view_params"); Env::DocAddText("cid", "ContractID"); }
     }
     {
@@ -445,12 +473,28 @@ static void OnSetFee(const ContractID& cid)
     OwnerCall(cid, arg.s_iMethod, &arg, sizeof(arg), "Beam PWA chat: set fee");
 }
 
+// Offers the owner role to `owner` (all zeros: withdraws the offer). The new key takes it with accept_owner.
 static void OnSetOwner(const ContractID& cid)
 {
     Method::SetOwner arg;
     if (!GetPk("owner", arg.m_Owner))
         return;
-    OwnerCall(cid, arg.s_iMethod, &arg, sizeof(arg), "Beam PWA chat: set owner");
+    OwnerCall(cid, arg.s_iMethod, &arg, sizeof(arg), "Beam PWA chat: offer owner");
+}
+
+static void OnAcceptOwner(const ContractID& cid)
+{
+    State s;
+    if (!ReadState(cid, s))
+        return;
+    PubKey pk;
+    OwnerKeyMaterial km;
+    OwnerMaterial(km);
+    Env::DerivePk(pk, &km, sizeof(km));
+    if (_POD_(s.m_NextOwner) != pk)
+        return OnError("the owner role is not offered to this wallet");
+    Method::AcceptOwner arg;
+    OwnerCall(cid, arg.s_iMethod, &arg, sizeof(arg), "Beam PWA chat: accept owner");
 }
 
 static void OnViewParams(const ContractID& cid)
@@ -460,6 +504,8 @@ static void OnViewParams(const ContractID& cid)
         return;
     Env::DocGroup gr("params");
     Env::DocAddBlob_T("owner", s.m_Owner);
+    if (!_POD_(s.m_NextOwner).IsZero())
+        Env::DocAddBlob_T("next_owner", s.m_NextOwner);
     Env::DocAddNum("fee_lp", s.m_FeeLp);
     Env::DocAddNum("lp_aid", s_LpAid);
 }
@@ -576,7 +622,9 @@ static void OnRegister(const ContractID& cid)
     uint32_t bPredict = 0;
     Env::DocGet("predict", bPredict);
 
-    Env::SelectContext(1, 0); // on the state the DEX trade will see, as the DEX's own app does
+    // Deliberately not the DEX app's dependent ("HFTX") context: a dependent call is rebuilt by the wallet
+    // after approval whenever the pool moves. Here the amounts approved are the amounts sent; if someone
+    // trades first, the whole transaction fails and nothing moves.
 
     State s;
     if (!ReadState(cid, s))
@@ -638,7 +686,7 @@ static void OnUpdateProfile(const ContractID& cid)
     if (!ReadVar(cid, nk, p))
         return OnError("this wallet has no name");
 
-    if (Env::DocGetBlob("addr", nullptr, 0))
+    if (HexBytes("addr"))
     {
         if (!GetAddr("addr", arg.m_Addr))
             return OnError("addr: an SBBS address");
@@ -748,6 +796,7 @@ static void OnViewGroup(const ContractID& cid)
             Env::DocGroup gr("");
             Env::DocAddBlob_T("pk", key.m_KeyInContract.m_Pk);
             Env::DocAddBlob_T("by", b.m_By);
+            Env::DocAddNum("by_role", (uint32_t) b.m_Role);
             Env::DocAddNum("height", b.m_h);
             AddMemberName(cid, key.m_KeyInContract.m_Pk);
         }
@@ -775,38 +824,54 @@ static void OnViewGroup(const ContractID& cid)
     }
 }
 
-// Every member record (or invite) whose key is mine. Records are keyed group-first, so this reads them all.
-template <typename TKey, typename TVal>
-static void ScanMine(const ContractID& cid, const PubKey& pk, const char* szArr, bool bInvites)
+// My groups (or invites), read from the key-first index: only this key's records, never the whole contract.
+template <typename TIdx>
+static void ListMine(const ContractID& cid, const PubKey& pk, const char* szArr, bool bInvites)
 {
-    Env::Key_T<TKey> k0, k1;
+    Env::Key_T<TIdx> k0, k1;
     k0.m_Prefix.m_Cid = cid;
     k1.m_Prefix.m_Cid = cid;
+    k0.m_KeyInContract.m_Pk = pk;
+    k1.m_KeyInContract.m_Pk = pk;
     Env::Memset(&k0.m_KeyInContract.m_Gid, 0, sizeof(HashValue));
-    Env::Memset(&k0.m_KeyInContract.m_Pk, 0, sizeof(PubKey));
     Env::Memset(&k1.m_KeyInContract.m_Gid, 0xff, sizeof(HashValue));
-    Env::Memset(&k1.m_KeyInContract.m_Pk, 0xff, sizeof(PubKey));
 
     Env::DocArray arr(szArr);
     Env::VarReader r(k0, k1);
-    Env::Key_T<TKey> key;
-    TVal v;
+    Env::Key_T<TIdx> key;
+    uint8_t v;
     while (r.MoveNext_T(key, v))
     {
-        if (_POD_(key.m_KeyInContract.m_Pk) != pk)
-            continue;
         GroupKey gk;
         gk.m_Gid = key.m_KeyInContract.m_Gid;
         Group g;
         if (!ReadVar(cid, gk, g) || g.m_Deleted)
             continue;
-        Env::DocGroup gr("");
-        AddGroup(gk.m_Gid, g);
-        if constexpr (sizeof(TVal) == sizeof(Member))
-            Env::DocAddNum("role", (uint32_t) ((const Member&) v).m_Role);
+        if (bInvites)
+        {
+            InviteKey ik;
+            ik.m_Gid = gk.m_Gid;
+            ik.m_Pk = pk;
+            Invite inv;
+            if (!ReadVar(cid, ik, inv))
+                continue;
+            Env::DocGroup gr("");
+            AddGroup(gk.m_Gid, g);
+            Env::DocAddBlob_T("by", inv.m_By);
+            AddMemberName(cid, inv.m_By, "by_name");
+        }
         else
-            Env::DocAddBlob_T("by", ((const Invite&) v).m_By);
-        (void) bInvites;
+        {
+            MemberKey mk;
+            mk.m_Gid = gk.m_Gid;
+            mk.m_Pk = pk;
+            Member m;
+            if (!ReadVar(cid, mk, m))
+                continue;
+            Env::DocGroup gr("");
+            AddGroup(gk.m_Gid, g);
+            Env::DocAddNum("role", (uint32_t) m.m_Role);
+        }
     }
 }
 
@@ -814,14 +879,14 @@ static void OnMyGroups(const ContractID& cid)
 {
     PubKey pk;
     DeriveUserPk(pk, cid);
-    ScanMine<MemberKey, Member>(cid, pk, "groups", false);
+    ListMine<MyGroupKey>(cid, pk, "groups", false);
 }
 
 static void OnMyInvites(const ContractID& cid)
 {
     PubKey pk;
     DeriveUserPk(pk, cid);
-    ScanMine<InviteKey, Invite>(cid, pk, "invites", true);
+    ListMine<MyInviteKey>(cid, pk, "invites", true);
 }
 
 static bool GetGroupFields(GroupText& name, HashValue& avatar, HashValue& about, uint32_t& nMax, uint8_t& bOpen)
@@ -830,9 +895,9 @@ static bool GetGroupFields(GroupText& name, HashValue& avatar, HashValue& about,
         return OnError("group name: 1-48 bytes of printable UTF-8"), false;
     Env::Memset(&avatar, 0, sizeof(avatar));
     Env::Memset(&about, 0, sizeof(about));
-    if (Env::DocGetBlob("avatar", nullptr, 0) && Env::DocGetBlob("avatar", &avatar, sizeof(avatar)) != sizeof(avatar))
+    if (HexBytes("avatar") && !GetHexExact("avatar", &avatar, sizeof(avatar)))
         return OnError("avatar: 32 bytes hex"), false;
-    if (Env::DocGetBlob("about", nullptr, 0) && Env::DocGetBlob("about", &about, sizeof(about)) != sizeof(about))
+    if (HexBytes("about") && !GetHexExact("about", &about, sizeof(about)))
         return OnError("about: 32 bytes hex"), false;
     nMax = 0;
     Env::DocGet("max_members", nMax);
@@ -903,7 +968,7 @@ static void OnUninvite(const ContractID& cid)
     DeriveUserPk(arg.m_Pk, cid);
     if (!GetGid(arg.m_Gid))
         return;
-    if (Env::DocGetBlob("target", nullptr, 0))
+    if (HexBytes("target"))
     {
         if (!GetPk("target", arg.m_Target))
             return;
@@ -963,7 +1028,7 @@ static void OnOfferCreator(const ContractID& cid)
     DeriveUserPk(arg.m_Pk, cid);
     if (!GetGid(arg.m_Gid))
         return;
-    if (Env::DocGetBlob("target", nullptr, 0))
+    if (HexBytes("target"))
     {
         if (!GetPk("target", arg.m_Target))
             return;
@@ -992,13 +1057,14 @@ BEAM_EXPORT void Method_1()
     }
 
     ContractID cid;
-    if (!Env::DocGet("cid", cid))
-        return OnError("cid not specified");
+    if (!GetHexExact("cid", &cid, sizeof(cid)))
+        return OnError("cid: 32 bytes hex");
 
     if (!Env::Strcmp(szRole, "manager"))
     {
         if (!Env::Strcmp(szAction, "set_fee")) return OnSetFee(cid);
         if (!Env::Strcmp(szAction, "set_owner")) return OnSetOwner(cid);
+        if (!Env::Strcmp(szAction, "accept_owner")) return OnAcceptOwner(cid);
         if (!Env::Strcmp(szAction, "view_params")) return OnViewParams(cid);
         return OnError("invalid action");
     }

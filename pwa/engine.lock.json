@@ -5,7 +5,7 @@
   "rules_signature_contains": "3928666-96df3f33ee02ad9e",
   "files": {
     "wasm-client.js": "e7883c5eda7bcbbff7f98e875e06acfb2a93e7b495861df0174987b053fe5cc1",
-    "wasm-client.wasm": "b635aaf8e81d0d3a29153a0633a2ea378753c72fcb9a8634b7e57a1286e2f394",
+    "wasm-client.wasm": "d6db47e99374b96a57947ded499a9af6fbcabf9ded5fb58c295fe9f15a8cfc9b",
     "wasm-client.worker.js": "eff6668e83689221c3515bd0b29bf9db9a1c8067a73213be4abe142f396a4e0e"
   },
   "patches": [
@@ -19,6 +19,7 @@
     "scripts/beam/wasm/patches/0108-wasm-notifications-no-recursion.patch",
     "scripts/beam/wasm/patches/0110-wasm-export-import-wallet-data.patch",
     "scripts/beam/wasm/patches/0111-wasm-export-wallet-data-in-pages.patch",
-    "scripts/beam/wasm/patches/0112-wasm-refuse-raised-app-privilege.patch"
+    "scripts/beam/wasm/patches/0112-wasm-refuse-raised-app-privilege.patch",
+    "scripts/beam/wasm/patches/0113-wasm-read-messages-skip-unparseable.patch"
   ]
 }

@@ -116,6 +116,80 @@ namespace
             Del(uk);
     }
 
+    // A member record and its key-first index, always together.
+    void MemberSave(const HashValue& gid, const PubKey& pk, const Member& m)
+    {
+        MemberKey mk;
+        mk.m_Gid = gid;
+        mk.m_Pk = pk;
+        Save(mk, m);
+    }
+
+    void MemberAdd(const HashValue& gid, const PubKey& pk, uint8_t nRole)
+    {
+        Member m;
+        m.m_Role = nRole;
+        m.m_hJoined = Env::get_Height();
+        MemberSave(gid, pk, m);
+        MyGroupKey myk;
+        myk.m_Pk = pk;
+        myk.m_Gid = gid;
+        Save(myk, (uint8_t) 1);
+        UserGroupsAdd(pk);
+    }
+
+    void MemberDel(const HashValue& gid, const PubKey& pk)
+    {
+        MemberKey mk;
+        mk.m_Gid = gid;
+        mk.m_Pk = pk;
+        Del(mk);
+        MyGroupKey myk;
+        myk.m_Pk = pk;
+        myk.m_Gid = gid;
+        Del(myk);
+        UserGroupsSub(pk);
+    }
+
+    // An invite and its key-first index, always together. InviteDel: false when there was none.
+    bool InviteExists(const HashValue& gid, const PubKey& pk)
+    {
+        InviteKey ik;
+        ik.m_Gid = gid;
+        ik.m_Pk = pk;
+        return Exists(ik);
+    }
+
+    void InviteAdd(const HashValue& gid, const PubKey& pk, const PubKey& pkBy)
+    {
+        InviteKey ik;
+        ik.m_Gid = gid;
+        ik.m_Pk = pk;
+        Invite inv;
+        inv.m_By = pkBy;
+        inv.m_h = Env::get_Height();
+        Save(ik, inv);
+        MyInviteKey myk;
+        myk.m_Pk = pk;
+        myk.m_Gid = gid;
+        Save(myk, (uint8_t) 1);
+    }
+
+    bool InviteDel(const HashValue& gid, const PubKey& pk)
+    {
+        if (!InviteExists(gid, pk))
+            return false;
+        InviteKey ik;
+        ik.m_Gid = gid;
+        ik.m_Pk = pk;
+        Del(ik);
+        MyInviteKey myk;
+        myk.m_Pk = pk;
+        myk.m_Gid = gid;
+        Del(myk);
+        return true;
+    }
+
     void CheckGroupFields(const GroupText& name, uint32_t nMaxMembers, uint8_t bOpen)
     {
         Env::Halt_if(!IsValidText(name.m_sz, true));
@@ -131,6 +205,7 @@ BEAM_EXPORT void Ctor(const Method::Ctor& r)
     State s;
     s.m_Owner = r.m_Owner;
     s.m_FeeLp = r.m_FeeLp;
+    _POD_(s.m_NextOwner).SetZero();
     uint8_t k = Tags::s_State;
     Env::SaveVar_T(k, s);
 }
@@ -152,16 +227,32 @@ BEAM_EXPORT void Method_2(const Method::SetFee& r)
     Sign(s.m_Owner);
 }
 
+// Offers the owner role; nothing changes until the offered key accepts (a mistyped key loses nothing).
 BEAM_EXPORT void Method_3(const Method::SetOwner& r)
 {
     State s;
     LoadState(s);
-    PubKey pkOld = s.m_Owner;
-    CheckKey(r.m_Owner); // a key someone can sign with
-    s.m_Owner = r.m_Owner;
+    if (!_POD_(r.m_Owner).IsZero())
+    {
+        CheckKey(r.m_Owner); // a key someone can sign with
+        Env::Halt_if(_POD_(r.m_Owner) == s.m_Owner);
+    }
+    s.m_NextOwner = r.m_Owner;
     uint8_t k = Tags::s_State;
     Env::SaveVar_T(k, s);
-    Sign(pkOld);
+    Sign(s.m_Owner);
+}
+
+BEAM_EXPORT void Method_19(const Method::AcceptOwner& r)
+{
+    State s;
+    LoadState(s);
+    Env::Halt_if(_POD_(s.m_NextOwner).IsZero());
+    s.m_Owner = s.m_NextOwner;
+    _POD_(s.m_NextOwner).SetZero();
+    uint8_t k = Tags::s_State;
+    Env::SaveVar_T(k, s);
+    Sign(s.m_Owner);
 }
 
 BEAM_EXPORT void Method_4(const Method::Register& r)
@@ -287,15 +378,7 @@ BEAM_EXPORT void Method_7(const Method::CreateGroup& r)
     g.m_Deleted = 0;
     Save(gk, g);
 
-    MemberKey mk;
-    mk.m_Gid = gk.m_Gid;
-    mk.m_Pk = r.m_Pk;
-    Member m;
-    m.m_Role = Role::s_Creator;
-    m.m_hJoined = g.m_hCreated;
-    Save(mk, m);
-
-    UserGroupsAdd(r.m_Pk);
+    MemberAdd(gk.m_Gid, r.m_Pk, Role::s_Creator);
     Sign(r.m_Pk);
 }
 
@@ -345,23 +428,14 @@ BEAM_EXPORT void Method_9(const Method::Invite& r)
     bk.m_Pk = r.m_Target;
     Env::Halt_if(Exists(bk));
 
-    InviteKey ik;
-    ik.m_Gid = r.m_Gid;
-    ik.m_Pk = r.m_Target;
-    Env::Halt_if(Exists(ik)); // already invited
-    Invite inv;
-    inv.m_By = r.m_Pk;
-    inv.m_h = Env::get_Height();
-    Save(ik, inv);
+    Env::Halt_if(InviteExists(r.m_Gid, r.m_Target)); // already invited
+    InviteAdd(r.m_Gid, r.m_Target, r.m_Pk);
     Sign(r.m_Pk);
 }
 
 BEAM_EXPORT void Method_10(const Method::Uninvite& r)
 {
-    InviteKey ik;
-    ik.m_Gid = r.m_Gid;
-    ik.m_Pk = r.m_Target;
-    Env::Halt_if(!Exists(ik));
+    Env::Halt_if(!InviteExists(r.m_Gid, r.m_Target));
 
     if (_POD_(r.m_Pk) != r.m_Target)
     {
@@ -373,7 +447,7 @@ BEAM_EXPORT void Method_10(const Method::Uninvite& r)
         Env::Halt_if(m.m_Role < Role::s_Admin);
     }
 
-    Del(ik);
+    InviteDel(r.m_Gid, r.m_Target);
     Sign(r.m_Pk);
 }
 
@@ -395,24 +469,14 @@ BEAM_EXPORT void Method_11(const Method::Join& r)
     bk.m_Pk = r.m_Pk;
     Env::Halt_if(Exists(bk));
 
-    InviteKey ik;
-    ik.m_Gid = r.m_Gid;
-    ik.m_Pk = r.m_Pk;
-    if (Exists(ik))
-        Del(ik);
-    else
+    if (!InviteDel(r.m_Gid, r.m_Pk))
         Env::Halt_if(!g.m_Open);
 
     Env::Halt_if(g.m_Members >= g.m_MaxMembers);
     g.m_Members++;
     Save(gk, g);
 
-    Member m;
-    m.m_Role = Role::s_Member;
-    m.m_hJoined = Env::get_Height();
-    Save(mk, m);
-
-    UserGroupsAdd(r.m_Pk);
+    MemberAdd(r.m_Gid, r.m_Pk, Role::s_Member);
     Sign(r.m_Pk);
 }
 
@@ -429,10 +493,8 @@ BEAM_EXPORT void Method_12(const Method::Leave& r)
 
     Strict::Sub(g.m_Members, 1u);
     Save(gk, g);
-    Del(mk);
+    MemberDel(r.m_Gid, r.m_Pk);
     DropOfferTo(r.m_Gid, r.m_Pk);
-
-    UserGroupsSub(r.m_Pk);
     Sign(r.m_Pk);
 }
 
@@ -460,9 +522,8 @@ BEAM_EXPORT void Method_13(const Method::Remove& r)
         Env::Halt_if(mT.m_Role >= m.m_Role); // admins remove members; the creator removes anyone
         Strict::Sub(g.m_Members, 1u);
         Save(gk, g);
-        Del(mkT);
+        MemberDel(r.m_Gid, r.m_Target);
         DropOfferTo(r.m_Gid, r.m_Target);
-        UserGroupsSub(r.m_Target);
     }
     else
         Env::Halt_if(!r.m_Ban); // nothing to do
@@ -472,15 +533,14 @@ BEAM_EXPORT void Method_13(const Method::Remove& r)
         BanKey bk;
         bk.m_Gid = r.m_Gid;
         bk.m_Pk = r.m_Target;
+        Env::Halt_if(Exists(bk)); // already banned: an existing ban is never rewritten (or lowered)
         Ban b;
         b.m_By = r.m_Pk;
         b.m_h = Env::get_Height();
+        b.m_Role = m.m_Role;
         Save(bk, b);
 
-        InviteKey ik;
-        ik.m_Gid = r.m_Gid;
-        ik.m_Pk = r.m_Target;
-        Del(ik);
+        InviteDel(r.m_Gid, r.m_Target);
     }
 
     Sign(r.m_Pk);
@@ -502,16 +562,7 @@ BEAM_EXPORT void Method_14(const Method::Unban& r)
     bk.m_Pk = r.m_Target;
     Ban b;
     Env::Halt_if(!Load(bk, b));
-    if (_POD_(b.m_By) != r.m_Pk)
-    {
-        // a ban set by the creator is lifted only by the creator
-        MemberKey mkBy;
-        Member mBy;
-        mkBy.m_Gid = r.m_Gid;
-        mkBy.m_Pk = b.m_By;
-        if (Load(mkBy, mBy) && mBy.m_Role == Role::s_Creator)
-            Env::Halt_if(m.m_Role != Role::s_Creator);
-    }
+    Env::Halt_if(m.m_Role < b.m_Role); // a ban the creator set is lifted only by the creator
     Del(bk);
     Sign(r.m_Pk);
 }
@@ -535,7 +586,7 @@ BEAM_EXPORT void Method_15(const Method::SetRole& r)
     LoadMember(r.m_Gid, r.m_Target, mkT, mT);
     Env::Halt_if(mT.m_Role == r.m_Role);
     mT.m_Role = r.m_Role;
-    Save(mkT, mT);
+    MemberSave(r.m_Gid, r.m_Target, mT);
     Sign(r.m_Pk);
 }
 
@@ -609,7 +660,7 @@ BEAM_EXPORT void Method_18(const Method::DeleteGroup& r)
     Env::Halt_if(m.m_Role != Role::s_Creator);
     Env::Halt_if(g.m_Members != 1); // remove the others first: no member record is left behind
 
-    Del(mk);
+    MemberDel(r.m_Gid, r.m_Pk);
     OfferKey okey;
     okey.m_Gid = r.m_Gid;
     Del(okey);
@@ -618,7 +669,5 @@ BEAM_EXPORT void Method_18(const Method::DeleteGroup& r)
     g.m_Members = 0;
     g.m_Deleted = 1;
     Save(gk, g);
-
-    UserGroupsSub(r.m_Pk);
     Sign(r.m_Pk);
 }

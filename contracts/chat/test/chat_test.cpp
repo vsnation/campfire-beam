@@ -262,7 +262,8 @@ struct Wallet
     uint64_t m_Channel;
     std::string m_AddrHex;
 
-    void Init(const ContractID& cidChat, uint64_t channel)
+    // The channel argument is ignored: like every BEAM wallet, the channel follows from the address key.
+    void Init(const ContractID& cidChat, uint64_t /* channel */)
     {
         ECC::SetRandom(m_pKdf);
 
@@ -285,8 +286,8 @@ struct Wallet
         sk.GenRandomNnz();
         ECC::Point::Native pA = ECC::Context::get().G * sk;
         pA.Export(m_Addr);
-        m_Channel = channel;
-        m_AddrHex = AddrHex(channel, m_Addr.m_X);
+        m_Channel = (((uint64_t) (m_Addr.m_X.m_pData[6] & 3)) << 8) | m_Addr.m_X.m_pData[7]; // SetChannelFromPk
+        m_AddrHex = AddrHex(m_Channel, m_Addr.m_X);
     }
 
     static std::string AddrHex(uint64_t channel, const ECC::uintBig& x)
@@ -296,6 +297,14 @@ struct Wallet
             b[i] = (uint8_t) (channel >> (8 * (7 - i)));
         memcpy(b + 8, x.m_pData, 32);
         return to_hex(b, sizeof(b));
+    }
+
+    // as the wallet prints it: leading zero bytes of the channel dropped
+    std::string ShortHex() const
+    {
+        size_t i = 0;
+        while (i < 12 && m_AddrHex.compare(i, 2, "00") == 0) i += 2;
+        return m_AddrHex.substr(i);
     }
 
     void ToAddr(Addr& a) const
@@ -630,7 +639,7 @@ void Proc::TestAll()
         man.m_Args["addr"] = b.m_AddrHex;
         verify_test(man.Call() && man.GetNum("found") == 1 && man.Get("name") == "bob");
         // the wallet's short form (leading zero bytes dropped) means the same address
-        man.m_Args["addr"] = b.m_AddrHex.substr(14);
+        man.m_Args["addr"] = b.ShortHex();
         verify_test(man.Call() && man.GetNum("found") == 1 && man.Get("name") == "bob");
         man.m_Args["addr"] = d.m_AddrHex;
         verify_test(man.Call() && man.GetNum("found") == 0);
@@ -692,6 +701,12 @@ void Proc::TestAll()
         bad.m_p[6] = 0x04; // channel 1024
         verify_test(!RegDirect(d, "dave", feeLp, &bad));
         bad = ad;
+        bad.m_p[7] ^= 1;   // a channel the key does not give: no wallet listens there
+        verify_test(!RegDirect(d, "dave", feeLp, &bad));
+        bad = ad;
+        bad.m_p[6] ^= 2;
+        verify_test(!RegDirect(d, "dave", feeLp, &bad));
+        bad = ad;
         bad.m_p[0] = 1;    // channel way out of range
         verify_test(!RegDirect(d, "dave", feeLp, &bad));
         bad = ad;
@@ -710,6 +725,54 @@ void Proc::TestAll()
         r.m_Lp = feeLp;
         verify_test(!RunT(r));
     }
+    // the lookalike form ignores underscores before it folds letter pairs
+    {
+        auto Skel = [](const char* sz) {
+            NameText t, o;
+            memset(&t, 0, sizeof(t));
+            SetText(t.m_sz, sz);
+            Skeleton(o, t);
+            return std::string(o.m_sz, strnlen(o.m_sz, sizeof(o.m_sz)));
+        };
+        verify_test(Skel("ar_nold") == Skel("arnold"));
+        verify_test(Skel("v_v") == Skel("w"));
+        verify_test(Skel("bo_b") == Skel("bob"));
+        verify_test(Skel("a1ice") == Skel("alice"));
+        verify_test(Skel("bob") != Skel("rob"));
+    }
+    // text: invisible characters and space-only texts refused, ordinary spacing and scripts kept
+    {
+        auto T = [](const char* sz, bool bNonEmpty) {
+            char buf[s_GroupNameMax];
+            memset(buf, 0, sizeof(buf));
+            memcpy(buf, sz, std::min(strlen(sz), sizeof(buf)));
+            return IsValidText(buf, bNonEmpty);
+        };
+        verify_test(T("Alice B.", true));
+        verify_test(T("  x ", true));
+        verify_test(T("\xD0\x9F\xD1\x80\xD0\xB8\xD0\xB2\xD0\xB5\xD1\x82 \xF0\x9F\x91\x8B", true)); // Cyrillic + emoji
+        verify_test(T("", false));
+        verify_test(!T("", true));
+        verify_test(!T("   ", true));
+        verify_test(!T("   ", false));                               // spaces only, even where text is optional
+        verify_test(!T("\xC2\xA0\xE3\x80\x80", true));             // no-break space + ideographic space only
+        for (const char* sz : {
+            "a\xE3\x85\xA4" "b",     // U+3164 Hangul filler
+            "a\xE1\x85\x9F" "b",     // U+115F
+            "a\xEF\xBE\xA0" "b",     // U+FFA0
+            "a\xCD\x8F" "b",         // U+034F grapheme joiner
+            "a\xEF\xB8\x8F" "b",     // U+FE0F variation selector
+            "a\xE1\xA0\x8B" "b",     // U+180B
+            "a\xE2\xA0\x80" "b",     // U+2800 blank braille
+            "a\xF3\xA0\x84\x80" "b", // U+E0100 variation selector supplement
+            "a\xE2\x81\xA6" "b",     // U+2066 isolate
+        })
+        {
+            bool b = T(sz, true);
+            if (b) std::cout << "accepted hidden text: " << to_hex(sz, strlen(sz)) << std::endl;
+            verify_test(!b);
+        }
+    }
     {
         // the all-zero key would need no signature: refused everywhere
         Wallet z;
@@ -719,6 +782,15 @@ void Proc::TestAll()
     }
     verify_test(RegDirect(d, "dave", feeLp)); // the direct call itself works when it is right
     verify_test(!memcmp(&m_LastSigs.at(0), &d.m_Pk, sizeof(d.m_Pk)) && m_LastSigs.size() == 1);
+    // the longest name with the longest display name (16 four-byte characters): its charge still fits
+    Wallet q;
+    std::string disp;
+    {
+        q.Init(m_cidChat, 0);
+        for (int i = 0; i < 16; i++) disp += "\xF0\x9F\x98\x80";
+        verify_test(disp.size() == s_DisplayMax);
+        verify_test(Register(q, "qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq", disp.c_str(), true));
+    }
 
     // the plan goes stale if someone trades first: the whole transaction fails, nothing is lost
     {
@@ -765,6 +837,7 @@ void Proc::TestAll()
         }
         return Exec(*this, man, u, bExpect);
     };
+    verify_test(AppCall(q, "update_profile", [&] { man.m_Args["display"] = Hex(disp.c_str()); }, true));
 
     {
         Wallet a2;
@@ -888,7 +961,25 @@ void Proc::TestAll()
     verify_test(AppCall(c, "join", G, true));
     verify_test(AppCall(a, "invite", GT(d), true));
     verify_test(!AppCall(d, "join", G, false));                 // full
+    {
+        man.m_pPKdf = d.m_pKdf;
+        Args(man, m_cidChat, "user", "my_invites");
+        verify_test(man.Call() && man.m_Last.find(gidHex) != std::string::npos && man.m_Last.find("alice") != std::string::npos);
+        man.m_pPKdf = c.m_pKdf;
+        Args(man, m_cidChat, "user", "my_invites");
+        verify_test(man.Call() && man.m_Last.find(gidHex) == std::string::npos);
+    }
+    // hex arguments must be whole: a digit short or a digit too many is refused, never cut
+    verify_test(!AppCall(d, "uninvite", [&] { man.m_Args["gid"] = gidHex.substr(1); }, false));
+    verify_test(!AppCall(d, "uninvite", [&] { man.m_Args["gid"] = gidHex + "0"; }, false));
+    verify_test(!AppCall(d, "uninvite", [&] { man.m_Args["gid"] = "0x" + gidHex.substr(2); }, false));
+    verify_test(!AppCall(a, "uninvite", [&] { G(); man.m_Args["target"] = HexOf(d.m_Pk) + "0"; }, false));
     verify_test(AppCall(d, "uninvite", G, true));               // declines
+    {
+        man.m_pPKdf = d.m_pKdf;
+        Args(man, m_cidChat, "user", "my_invites");
+        verify_test(man.Call() && man.m_Last.find(gidHex) == std::string::npos);
+    }
     verify_test(!AppCall(a, "update_group", [&] { G(); man.m_Args["gname"] = Hex("x"); man.m_Args["max_members"] = "2"; }, false)); // below members
 
     // bans
@@ -909,6 +1000,14 @@ void Proc::TestAll()
     }
     verify_test(AppCall(b, "unban", GT(c), true));              // the admin's own ban
     verify_test(AppCall(a, "remove", [&] { GT(c)(); man.m_Args["ban"] = "1"; }, true)); // ban a non-member
+    {
+        BanKey bk;
+        bk.m_Gid = gid;
+        bk.m_Pk = c.m_Pk;
+        Ban bn;
+        verify_test(ReadChat(bk, bn) && bn.m_Role == Role::s_Creator && !memcmp(&bn.m_By, &a.m_Pk, sizeof(a.m_Pk)));
+    }
+    verify_test(!AppCall(b, "remove", [&] { GT(c)(); man.m_Args["ban"] = "1"; }, false)); // re-banning would make it the admin's ban
     verify_test(!AppCall(b, "unban", GT(c), false));            // the creator's ban: only the creator lifts it
     verify_test(AppCall(a, "unban", GT(c), true));
     verify_test(!AppCall(a, "remove", [&] { GT(c)(); man.m_Args["ban"] = "0"; }, false)); // removing a non-member needs ban=1
@@ -1060,12 +1159,63 @@ void Proc::TestAll()
 
         Method::SetOwner so;
         memset(&so, 0, sizeof(so));
-        verify_test(!RunT(so));                                 // zero key
         memset(&so.m_Owner.m_X, 0xff, sizeof(so.m_Owner.m_X));
         verify_test(!RunT(so));                                 // not a point
+        so.m_Owner = pkOwner;
+        verify_test(!RunT(so));                                 // to itself
+        uint8_t dummy = 0;
+        verify_test(!Run(m_cidChat, Method::AcceptOwner::s_iMethod, Blob(&dummy, 0))); // nothing offered
+
+        // the owner role moves by offer + accept: a mistyped key changes nothing
+        Key::IKdf::Ptr pOwnerKdf2;
+        ECC::SetRandom(pOwnerKdf2);
+        Shaders::PubKey pkOwner2;
+        man.m_pPKdf = pOwnerKdf2;
+        man.m_Args.clear();
+        man.m_Args["role"] = "manager";
+        man.m_Args["action"] = "owner_key";
+        verify_test(man.Call());
+        {
+            auto v = from_hex(man.Get("owner"));
+            verify_test(v.size() == sizeof(pkOwner2));
+            memcpy(&pkOwner2, v.data(), sizeof(pkOwner2));
+        }
+        auto OwnerApp = [&](Key::IKdf::Ptr pKdf, const char* szAction, std::function<void()> fArgs, bool bExpect) {
+            man.m_pPKdf = pKdf;
+            man.m_Args.clear();
+            man.m_Args["role"] = "manager";
+            man.m_Args["action"] = szAction;
+            SetCid(man, m_cidChat);
+            if (fArgs) fArgs();
+            if (!man.Call() || man.HasError())
+                return false;
+            Wallet w;
+            w.m_pKdf = pKdf;
+            return Exec(*this, man, w, bExpect);
+        };
+        verify_test(OwnerApp(pOwnerKdf, "set_owner", [&] { man.set_ArgBlob("owner", Blob(&pkOwner2, sizeof(pkOwner2))); }, true));
+        verify_test(m_LastSigs.size() == 1 && !memcmp(&m_LastSigs[0], &pkOwner, sizeof(pkOwner)));
+        {
+            State st;
+            uint8_t k = Tags::s_State;
+            verify_test(ReadChat(k, st) && !memcmp(&st.m_Owner, &pkOwner, sizeof(pkOwner)) && !memcmp(&st.m_NextOwner, &pkOwner2, sizeof(pkOwner2)));
+        }
+        verify_test(!OwnerApp(pOwnerKdf, "accept_owner", nullptr, false)); // not offered to the old owner
+        verify_test(OwnerApp(pOwnerKdf2, "accept_owner", nullptr, true));
+        verify_test(m_LastSigs.size() == 1 && !memcmp(&m_LastSigs[0], &pkOwner2, sizeof(pkOwner2)));
+        {
+            State st;
+            uint8_t k = Tags::s_State;
+            verify_test(ReadChat(k, st) && !memcmp(&st.m_Owner, &pkOwner2, sizeof(pkOwner2)) && Shaders::_POD_(st.m_NextOwner).IsZero());
+        }
+        verify_test(!Run(m_cidChat, Method::AcceptOwner::s_iMethod, Blob(&dummy, 0))); // used up
+        // the new owner signs from now on; an offer can be withdrawn (zero)
         so.m_Owner = a.m_Pk;
         verify_test(RunT(so));
-        verify_test(m_LastSigs.size() == 1 && !memcmp(&m_LastSigs[0], &pkOwner, sizeof(pkOwner)));
+        verify_test(m_LastSigs.size() == 1 && !memcmp(&m_LastSigs[0], &pkOwner2, sizeof(pkOwner2)));
+        memset(&so, 0, sizeof(so));
+        verify_test(RunT(so));
+        verify_test(!Run(m_cidChat, Method::AcceptOwner::s_iMethod, Blob(&dummy, 0))); // withdrawn
     }
 
     // nothing gets the LP out: no method unlocks it, and the destructor refuses
@@ -1073,7 +1223,7 @@ void Proc::TestAll()
         AmountSigned l = Locked(m_cidChat, 60);
         uint8_t dummy = 0;
         verify_test(!Run(m_cidChat, 1, Blob(&dummy, 0)));
-        for (uint32_t i = 19; i < 30; i++)
+        for (uint32_t i = 20; i < 30; i++)
             verify_test(!Run(m_cidChat, i, Blob(&dummy, 0)));
         verify_test(Locked(m_cidChat, 60) == l);
         std::cout << "LP locked for good: " << l << std::endl;
@@ -1082,6 +1232,7 @@ void Proc::TestAll()
     // -------------------------------------------------- invariants over the whole state
     {
         std::map<std::string, uint32_t> members, groupsOf;
+        std::set<std::string> memberPairs, myGroupPairs, invitePairs, myInvitePairs;
         std::map<std::string, Group> groups;
         uint32_t nNames = 0, nOwners = 0, nAddrs = 0, nSkel = 0;
         for (const auto& x : m_Vars)
@@ -1111,10 +1262,24 @@ void Proc::TestAll()
             case Tags::s_Member:
                 members[to_hex(body, 32)]++;
                 groupsOf[to_hex(body + 32, sizeof(Shaders::PubKey))]++;
+                memberPairs.insert(to_hex(body + 32, sizeof(Shaders::PubKey)) + to_hex(body, 32));
+                break;
+            case Tags::s_MyGroup:
+                myGroupPairs.insert(to_hex(body, sizeof(Shaders::PubKey) + 32));
+                break;
+            case Tags::s_Invite:
+                invitePairs.insert(to_hex(body + 32, sizeof(Shaders::PubKey)) + to_hex(body, 32));
+                break;
+            case Tags::s_MyInvite:
+                myInvitePairs.insert(to_hex(body, sizeof(Shaders::PubKey) + 32));
                 break;
             }
         }
         verify_test(nNames == nOwners && nNames == nAddrs && nNames == nSkel);
+        // the key-first indexes hold exactly the memberships and invites
+        verify_test(memberPairs == myGroupPairs);
+        verify_test(invitePairs == myInvitePairs);
+        std::cout << "index: " << myGroupPairs.size() << " memberships, " << myInvitePairs.size() << " invites" << std::endl;
         for (auto& [g, grp] : groups)
             verify_test(grp.m_Members == members[g]);
         for (auto& [g, n] : members)
