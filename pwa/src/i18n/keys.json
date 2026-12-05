@@ -3120,6 +3120,26 @@
       "lib/dapps/policy.js"
     ]
   },
+  "Beam PWA refused this request: it signs with the key of your messages and @name. Nothing was sent.": {
+    "where": [
+      "lib/dapps/policy.js"
+    ]
+  },
+  "Beam PWA refused to sign: the key asked for signs your messages. Nothing was signed.": {
+    "where": [
+      "lib/dapps/policy.js"
+    ]
+  },
+  "Beam PWA refused this request: it signs with the key that controls the messages contract. Nothing was sent.": {
+    "where": [
+      "lib/dapps/policy.js"
+    ]
+  },
+  "Beam PWA refused to sign: the key asked for controls the messages contract. Nothing was signed.": {
+    "where": [
+      "lib/dapps/policy.js"
+    ]
+  },
   "Beam PWA refused this request: it calls BEAM names (BANS), which holds your names and the payments sent to them. Nothing was sent.": {
     "where": [
       "lib/dapps/policy.js"
