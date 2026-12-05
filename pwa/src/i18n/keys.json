@@ -441,6 +441,7 @@
     "where": [
       "lib/auth_ui.js",
       "screens/backup.js",
+      "screens/chat_backup_ui.js",
       "screens/owner_key.js",
       "screens/set_password.js",
       "screens/unlock.js"
@@ -458,6 +459,7 @@
     "where": [
       "lib/auth_ui.js",
       "screens/backup.js",
+      "screens/chat_backup_ui.js",
       "screens/owner_key.js"
     ]
   },
@@ -493,6 +495,7 @@
       "screens/activity.js",
       "screens/addresses.js",
       "screens/backup.js",
+      "screens/chat_backup_ui.js",
       "screens/consent.js",
       "screens/contacts.js",
       "screens/dapps.js",
@@ -1668,7 +1671,8 @@
       "lib/session.js",
       "lib/wallet_scope.js",
       "screens/airdrop.js",
-      "screens/bridge_ui.js"
+      "screens/bridge_ui.js",
+      "screens/chat_backup_ui.js"
     ]
   },
   "There is no BEAM wallet on this device.": {
@@ -6204,6 +6208,7 @@
     "where": [
       "lib/node_rows.js",
       "screens/backup.js",
+      "screens/chat_backup_ui.js",
       "screens/check_proof.js",
       "screens/eth_send.js",
       "screens/names.js",
@@ -7179,7 +7184,8 @@
   "The two passwords don't match.": {
     "where": [
       "lib/session.js",
-      "screens/backup.js"
+      "screens/backup.js",
+      "screens/chat_backup_ui.js"
     ]
   },
   "No recovery words to create the wallet from.": {
@@ -8371,7 +8377,8 @@
     "where": [
       "lib/wallet_data.js",
       "screens/activity.js",
-      "screens/backup.js"
+      "screens/backup.js",
+      "screens/chat_backup_ui.js"
     ]
   },
   "Keep it private: it shows your payment history. It cannot spend your coins.": {
@@ -10037,6 +10044,7 @@
     "where": [
       "screens/airdrop_batches.js",
       "screens/backup.js",
+      "screens/chat_backup_ui.js",
       "screens/messages.js",
       "screens/minter_create.js",
       "screens/name_detail.js",
@@ -11077,7 +11085,8 @@
   },
   "Beam PWA password": {
     "where": [
-      "screens/backup.js"
+      "screens/backup.js",
+      "screens/chat_backup_ui.js"
     ]
   },
   "Password for the copy": {
@@ -11095,7 +11104,8 @@
   },
   "The same password again": {
     "where": [
-      "screens/backup.js"
+      "screens/backup.js",
+      "screens/chat_backup_ui.js"
     ]
   },
   "Preparing the copy… (the wallet pauses for a moment)": {
@@ -11113,12 +11123,14 @@
   },
   "Enter your Beam PWA password.": {
     "where": [
-      "screens/backup.js"
+      "screens/backup.js",
+      "screens/chat_backup_ui.js"
     ]
   },
   "Continue": {
     "where": [
-      "screens/backup.js"
+      "screens/backup.js",
+      "screens/chat_backup_ui.js"
     ]
   },
   "Choose a password for the copy": {
@@ -11128,7 +11140,8 @@
   },
   "Again": {
     "where": [
-      "screens/backup.js"
+      "screens/backup.js",
+      "screens/chat_backup_ui.js"
     ]
   },
   "Prepare the copy": {
@@ -11151,7 +11164,8 @@
   },
   "{size} · opens with the password you chose": {
     "where": [
-      "screens/backup.js"
+      "screens/backup.js",
+      "screens/chat_backup_ui.js"
     ],
     "placeholders": [
       "size"
@@ -13494,6 +13508,160 @@
     "where": [
       "screens/change_password.js",
       "screens/settings.js"
+    ]
+  },
+  "This is not a Beam PWA chats file. Choose the file you saved from Messages.": {
+    "where": [
+      "screens/chat_backup_ui.js"
+    ]
+  },
+  "This file was made by a newer Beam PWA. Update this one, then try again.": {
+    "where": [
+      "screens/chat_backup_ui.js"
+    ]
+  },
+  "This file is too big to open here.": {
+    "where": [
+      "screens/chat_backup_ui.js"
+    ]
+  },
+  "That password didn't open the file. Check it and try again.": {
+    "where": [
+      "screens/chat_backup_ui.js"
+    ]
+  },
+  "This file has no chats in it.": {
+    "where": [
+      "screens/chat_backup_ui.js"
+    ]
+  },
+  "This file is damaged and cannot be opened. Nothing was changed.": {
+    "where": [
+      "screens/chat_backup_ui.js"
+    ]
+  },
+  "Chats: {chats} · Messages: {messages}": {
+    "where": [
+      "screens/chat_backup_ui.js"
+    ],
+    "placeholders": [
+      "chats",
+      "messages"
+    ]
+  },
+  "Bring chats from a file": {
+    "where": [
+      "screens/chat_backup_ui.js",
+      "screens/messages.js"
+    ]
+  },
+  "Chats": {
+    "where": [
+      "screens/chat_backup_ui.js",
+      "screens/home.js",
+      "screens/messages.js"
+    ]
+  },
+  "Your chats are kept only on this device. To read them on a new device or in another wallet, save them to a file here and bring that file in there.": {
+    "where": [
+      "screens/chat_backup_ui.js"
+    ]
+  },
+  "Save chats to a file": {
+    "where": [
+      "screens/chat_backup_ui.js",
+      "screens/messages.js"
+    ]
+  },
+  "Password for the file": {
+    "where": [
+      "screens/chat_backup_ui.js"
+    ]
+  },
+  "No chats to save yet.": {
+    "where": [
+      "screens/chat_backup_ui.js"
+    ]
+  },
+  "Choose a password for the file": {
+    "where": [
+      "screens/chat_backup_ui.js"
+    ]
+  },
+  "Anyone with the file and this password can read your chats. You will need it to bring them in on the other device.": {
+    "where": [
+      "screens/chat_backup_ui.js"
+    ]
+  },
+  "Seal the chats": {
+    "where": [
+      "screens/chat_backup_ui.js"
+    ]
+  },
+  "Your chats file is ready": {
+    "where": [
+      "screens/chat_backup_ui.js"
+    ]
+  },
+  "Chats file shared": {
+    "where": [
+      "screens/chat_backup_ui.js"
+    ]
+  },
+  "Chats file saved to your downloads": {
+    "where": [
+      "screens/chat_backup_ui.js"
+    ]
+  },
+  "Password of the file": {
+    "where": [
+      "screens/chat_backup_ui.js"
+    ]
+  },
+  "Enter the password the file was saved with.": {
+    "where": [
+      "screens/chat_backup_ui.js"
+    ]
+  },
+  "Opening…": {
+    "where": [
+      "screens/chat_backup_ui.js"
+    ]
+  },
+  "Open the file": {
+    "where": [
+      "screens/chat_backup_ui.js"
+    ]
+  },
+  "Messages already here stay as they are; nothing is removed.": {
+    "where": [
+      "screens/chat_backup_ui.js",
+      "screens/messages.js"
+    ]
+  },
+  "Adding…": {
+    "where": [
+      "screens/chat_backup_ui.js"
+    ]
+  },
+  "Add these chats": {
+    "where": [
+      "screens/chat_backup_ui.js"
+    ]
+  },
+  "Added.": {
+    "where": [
+      "screens/chat_backup_ui.js"
+    ]
+  },
+  "Everything in this file is already here.": {
+    "where": [
+      "screens/chat_backup_ui.js"
+    ]
+  },
+  "Open Messages": {
+    "where": [
+      "screens/chat_backup_ui.js"
     ]
   },
   "Payment proof": {
@@ -19720,11 +19888,6 @@
       "screens/names.js"
     ]
   },
-  "Chats": {
-    "where": [
-      "screens/home.js"
-    ]
-  },
   "Tokens: create your own, mint more, burn": {
     "where": [
       "screens/home.js"
@@ -20194,6 +20357,11 @@
     ]
   },
   "New chat": {
+    "where": [
+      "screens/messages.js"
+    ]
+  },
+  "To read them on a new device or in another wallet.": {
     "where": [
       "screens/messages.js"
     ]

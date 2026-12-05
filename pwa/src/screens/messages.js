@@ -25,6 +25,7 @@ import { chatFor, forgetChat, cleanName, nameProblem, ChatError, NAME_MAX } from
 import { chatVaultFor } from '../lib/chat_vault.js';
 import { displayText, BODY_MAX_CHARS } from '../lib/chat_proto.js';
 import { t, tk, dateLocale } from '../lib/i18n.js';
+import { exportChatsSheet, pickChatsFile } from './chat_backup_ui.js';
 
 const POLL_MS = 5000;
 const QUOTE_DEBOUNCE_MS = 400;
@@ -297,7 +298,15 @@ export default function messages(app) {
         : null;
     const list = convs.length
       ? h('div', { class: 'card list', 'data-testid': 'chat-list' }, ...convs.map((c) => convRow(c)))
-      : h('div', { class: 'card empty', 'data-testid': 'chat-empty' }, icon('chat'), h('p', { text: t('No chats yet.') }), h('p', { class: 'small', text: t('Write to someone by their @name.') }));
+      : h(
+          'div',
+          { class: 'card empty', 'data-testid': 'chat-empty' },
+          icon('chat'),
+          h('p', { text: t('No chats yet.') }),
+          h('p', { class: 'small', text: t('Write to someone by their @name.') }),
+          // A new device starts with none: the way to bring them over is right here.
+          textButton(t('Bring chats from a file'), () => pickChatsFile(app), { 'data-testid': 'chat-empty-import' }),
+        );
     put(body, head, moved, list);
     // "New chat" appears once there is a name to write with.
     actions.classList.remove('hidden');
@@ -331,7 +340,29 @@ export default function messages(app) {
   const newChat = primary(h('span', {}, t('New chat')), () => openNewChat(app, chat), { 'data-testid': 'chat-new' });
   newChat.prepend(icon('plus'));
   const actions = h('div', { class: 'hidden' }, newChat);
-  const el = screen({ title: t('Messages'), back: () => app.back('home'), actions: [actions], cls: 'plain' }, body);
+  // Chats to and from a file: to read them on a new device or in another wallet (Settings -> Backup has it too).
+  const listMenu = h('button', {
+    class: 'icon-btn',
+    type: 'button',
+    'aria-label': t('More'),
+    'data-testid': 'chats-menu',
+    onclick: () =>
+      openSheet(
+        (close) => [
+          h('h2', { text: t('Chats') }),
+          h(
+            'div',
+            { class: 'card list chat-menu' },
+            h('button', { class: 'row', type: 'button', 'data-testid': 'chats-menu-save', onclick: () => (close(), exportChatsSheet(app)) }, icon('download'), h('span', { class: 'main' }, h('div', { class: 't', text: t('Save chats to a file') }), h('div', { class: 's', text: t('To read them on a new device or in another wallet.') }))),
+            // The picker must open from the tap itself, so it opens before the menu closes.
+            h('button', { class: 'row', type: 'button', 'data-testid': 'chats-menu-import', onclick: () => (pickChatsFile(app), close()) }, icon('file'), h('span', { class: 'main' }, h('div', { class: 't', text: t('Bring chats from a file') }), h('div', { class: 's', text: t('Messages already here stay as they are; nothing is removed.') }))),
+          ),
+          textButton(t('Cancel'), close),
+        ],
+        { label: t('Chats') },
+      ),
+  }, icon('more'));
+  const el = screen({ title: t('Messages'), back: () => app.back('home'), right: listMenu, actions: [actions], cls: 'plain' }, body);
   load();
   return {
     el,

@@ -59,7 +59,7 @@ function emptyIndex() {
   return { lastId: 0, address: null, seen: {}, convs: {}, blocked: {} };
 }
 
-function cleanMsg(m) {
+export function cleanMsg(m) {
   if (!m || typeof m !== 'object' || !isMsgId(m.id) || (m.dir !== 'in' && m.dir !== 'out')) return null;
   if (!Number.isSafeInteger(m.ts) || typeof m.body !== 'string') return null;
   const out = { id: m.id, dir: m.dir, ts: m.ts, body: m.body };

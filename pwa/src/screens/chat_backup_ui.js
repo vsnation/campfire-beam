@@ -1,0 +1,277 @@
+// Chats in a file (lib/chat_backup.js), on Settings -> Backup and in Messages' menu.
+//
+// Save: Beam PWA password (who is asking: anyone holding an unlocked phone could otherwise carry the chats
+// off under a password of their own) -> a password for the file, twice -> sealed -> a fresh tap saves it.
+// Bring in: pick the file -> its password -> what is in it -> "Add these chats". Nothing is removed.
+import { h } from '../lib/dom.js';
+import { icon } from '../lib/icons.js';
+import { notice, openSheet, toast, focusSoon } from '../lib/ui.js';
+import { openWithPasswordFor } from '../lib/session.js';
+import { deliverExport } from '../lib/export.js';
+import { passwordWeakness } from '../lib/password_strength.js';
+import { formatFileSize } from '../lib/wallet_file.js';
+import { chatVaultFor } from '../lib/chat_vault.js';
+import { exportChats, sealChats, readChatsFile, openChats, mergeChats, chatsFileName, ChatBackupError } from '../lib/chat_backup.js';
+import { t } from '../lib/i18n.js';
+
+const INPUT_ID = 'chats-file';
+
+/** The person's words for what went wrong with a chats file: what happened, what to do. */
+export function chatsProblem(e) {
+  const code = e instanceof ChatBackupError ? e.code : '';
+  if (code === 'notChats') return t('This is not a Beam PWA chats file. Choose the file you saved from Messages.');
+  if (code === 'newer') return t('This file was made by a newer Beam PWA. Update this one, then try again.');
+  if (code === 'tooBig') return t('This file is too big to open here.');
+  if (code === 'wrongPassword') return t("That password didn't open the file. Check it and try again.");
+  if (code === 'empty') return t('This file has no chats in it.');
+  if (e && e.code === 'locked') return t('Unlock the wallet first.');
+  return t('This file is damaged and cannot be opened. Nothing was changed.');
+}
+
+const counts = (s) => t('Chats: {chats} · Messages: {messages}', { chats: s.chats, messages: s.messages });
+
+// Not saved by the browser: a password kept in the same browser profile as the wallet would protect nothing.
+const field = (attrs) => h('input', { class: 'input', type: 'password', autocomplete: 'off', autocapitalize: 'none', autocorrect: 'off', spellcheck: 'false', ...attrs });
+
+/** The hidden file input both entry points use; picking a file opens the bring-in sheet. */
+function fileInput(app) {
+  const input = h('input', { type: 'file', id: INPUT_ID, class: 'file-input', tabindex: '-1', 'aria-hidden': 'true', 'data-testid': 'chats-file' });
+  input.addEventListener('change', () => {
+    const f = input.files && input.files[0];
+    input.value = ''; // the same file again still counts as a pick
+    if (f) importChatsSheet(app, f);
+  });
+  return input;
+}
+
+/** The card on Settings -> Backup. */
+export function chatsBackupCard(app) {
+  const input = fileInput(app);
+  const pick = h('label', { class: 'btn btn-secondary card-btn', for: INPUT_ID, role: 'button', tabindex: '0', 'data-testid': 'chats-import' }, icon('file'), h('span', { text: t('Bring chats from a file') }));
+  pick.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' || e.key === ' ') {
+      e.preventDefault();
+      input.click();
+    }
+  });
+  return h(
+    'div',
+    { class: 'card', 'data-testid': 'chats-card' },
+    h('h3', { text: t('Chats') }),
+    h('p', { text: t('Your chats are kept only on this device. To read them on a new device or in another wallet, save them to a file here and bring that file in there.') }),
+    h('button', { class: 'btn btn-secondary card-btn', onclick: () => exportChatsSheet(app), 'data-testid': 'chats-save' }, icon('download'), t('Save chats to a file')),
+    pick,
+    input,
+  );
+}
+
+/** For Messages' menu: opens the file picker from the same tap (a picker needs one), then the bring-in sheet. */
+export function pickChatsFile(app) {
+  const input = fileInput(app);
+  input.style.display = 'none';
+  document.body.appendChild(input);
+  input.addEventListener('change', () => input.remove(), { once: true });
+  input.click();
+}
+
+/** Save chats: who is asking -> a password for the file -> sealed -> a fresh tap saves it. */
+export function exportChatsSheet(app) {
+  let step = 'who';
+  let file = null;
+  let summary = null;
+  let busy = false;
+  let message = null;
+  const pw = field({ 'aria-label': t('Beam PWA password'), placeholder: t('Password'), 'data-testid': 'chats-pw' });
+  const pw1 = field({ 'aria-label': t('Password for the file'), placeholder: t('Password for the file'), 'data-testid': 'chats-pw1' });
+  const pw2 = field({ 'aria-label': t('The same password again'), placeholder: t('The same password again'), 'data-testid': 'chats-pw2' });
+  openSheet((close, rerender) => {
+    const who = async () => {
+      if (busy) return;
+      if (!pw.value) {
+        message = notice('warn', t('Enter your Beam PWA password.'));
+        return rerender();
+      }
+      busy = true;
+      rerender();
+      try {
+        await openWithPasswordFor(app, pw.value);
+      } catch (e) {
+        busy = false;
+        message = notice('error', e.code === 'wrong_secret' ? t("That password didn't match. Try again.") : e.message);
+        return rerender();
+      }
+      pw.value = '';
+      busy = false;
+      message = null;
+      step = 'choose';
+      rerender();
+    };
+    const seal = async () => {
+      if (busy) return;
+      const weak = passwordWeakness(pw1.value);
+      if (weak) {
+        message = notice('warn', weak.text);
+        return rerender();
+      }
+      if (pw1.value !== pw2.value) {
+        message = notice('warn', t("The two passwords don't match."));
+        return rerender();
+      }
+      busy = true;
+      rerender();
+      try {
+        const data = await exportChats(chatVaultFor(app));
+        if (!data.convs.length) {
+          busy = false;
+          message = notice('info', t('No chats to save yet.'));
+          return rerender();
+        }
+        summary = { chats: data.convs.length, messages: data.convs.reduce((n, c) => n + c.msgs.length, 0) };
+        const text = await sealChats(data, pw1.value);
+        file = new File([text], chatsFileName(), { type: 'application/json' });
+        pw1.value = '';
+        pw2.value = '';
+        message = null;
+        step = 'save';
+      } catch (e) {
+        message = notice('error', chatsProblem(e));
+      }
+      busy = false;
+      rerender();
+    };
+    pw.onkeydown = (e) => {
+      if (e.key === 'Enter') who();
+    };
+    pw2.onkeydown = (e) => {
+      if (e.key === 'Enter') seal();
+    };
+    const cancel = h('button', { class: 'btn btn-text', onclick: () => close(), 'data-testid': 'chats-cancel' }, t('Cancel'));
+    if (step === 'who') {
+      focusSoon(pw);
+      return [
+        h('h2', { text: t('Save chats to a file') }),
+        h('p', { class: 'lead', text: t('Enter your Beam PWA password.') }),
+        h('label', { class: 'field' }, t('Password'), pw),
+        message,
+        h('button', { class: 'btn btn-primary', onclick: who, disabled: busy, 'data-testid': 'chats-continue' }, busy ? t('Checking…') : t('Continue')),
+        cancel,
+      ];
+    }
+    if (step === 'choose') {
+      focusSoon(pw1);
+      return [
+        h('h2', { text: t('Choose a password for the file') }),
+        h('p', { class: 'lead', 'data-testid': 'chats-choose-lead', text: t('Anyone with the file and this password can read your chats. You will need it to bring them in on the other device.') }),
+        h('label', { class: 'field' }, t('Password for the file'), pw1),
+        h('label', { class: 'field' }, t('Again'), pw2),
+        message,
+        h('button', { class: 'btn btn-primary', onclick: seal, disabled: busy, 'data-testid': 'chats-seal' }, busy ? t('Preparing…') : t('Seal the chats')),
+        cancel,
+      ];
+    }
+    return [
+      h('h2', { text: t('Your chats file is ready') }),
+      h(
+        'div',
+        { class: 'card file-card' },
+        h('span', { class: 'ico' }, icon('file')),
+        h('span', { class: 'main' }, h('div', { class: 't', 'data-testid': 'chats-file-name', text: file.name }), h('div', { class: 's', 'data-testid': 'chats-file-what', text: `${counts(summary)} · ${t('{size} · opens with the password you chose', { size: formatFileSize(file.size) })}` })),
+      ),
+      h(
+        'button',
+        {
+          class: 'btn btn-primary',
+          'data-testid': 'chats-save-file',
+          onclick: async () => {
+            const how = await deliverExport(file, { title: 'Beam PWA chats' }); // i18n-ignore: the file's title for the share sheet
+            if (how === 'cancelled') return;
+            toast(how === 'shared' ? t('Chats file shared') : t('Chats file saved to your downloads'));
+            close();
+          },
+        },
+        icon('download'),
+        t('Save the file'),
+      ),
+      cancel,
+    ];
+  }, { label: t('Save chats to a file') });
+}
+
+/** Bring chats in: the file's password -> what is in it -> added. */
+export async function importChatsSheet(app, f) {
+  let step = 'pw';
+  let outer = null;
+  let opened = null;
+  let result = null;
+  let busy = false;
+  let message = null;
+  try {
+    outer = readChatsFile(await f.text(), f.size);
+  } catch (e) {
+    message = notice('error', chatsProblem(e));
+    step = 'bad';
+  }
+  const pw = field({ 'aria-label': t('Password of the file'), placeholder: t('Password of the file'), 'data-testid': 'chats-file-pw' });
+  openSheet((close, rerender) => {
+    const open = async () => {
+      if (busy || !pw.value) return;
+      busy = true;
+      message = null;
+      rerender();
+      try {
+        opened = await openChats(outer, pw.value);
+        pw.value = '';
+        step = 'preview';
+      } catch (e) {
+        message = notice('error', chatsProblem(e));
+      }
+      busy = false;
+      rerender();
+    };
+    const add = async () => {
+      if (busy) return;
+      busy = true;
+      rerender();
+      try {
+        result = await mergeChats(chatVaultFor(app), opened.data);
+        opened = null;
+        step = 'done';
+      } catch (e) {
+        message = notice('error', chatsProblem(e));
+      }
+      busy = false;
+      rerender();
+    };
+    pw.onkeydown = (e) => {
+      if (e.key === 'Enter') open();
+    };
+    const cancel = h('button', { class: 'btn btn-text', onclick: () => close(), 'data-testid': 'chats-import-cancel' }, t('Cancel'));
+    if (step === 'bad') return [h('h2', { text: t('Bring chats from a file') }), message, cancel];
+    if (step === 'pw') {
+      focusSoon(pw);
+      return [
+        h('h2', { text: t('Bring chats from a file') }),
+        h('p', { class: 'lead', text: t('Enter the password the file was saved with.') }),
+        h('label', { class: 'field' }, t('Password of the file'), pw),
+        message,
+        h('button', { class: 'btn btn-primary', onclick: open, disabled: busy, 'data-testid': 'chats-open' }, busy ? t('Opening…') : t('Open the file')),
+        cancel,
+      ];
+    }
+    if (step === 'preview') {
+      return [
+        h('h2', { text: t('Bring chats from a file') }),
+        h('div', { class: 'card file-card' }, h('span', { class: 'ico' }, icon('chat')), h('span', { class: 'main' }, h('div', { class: 't', text: f.name }), h('div', { class: 's', 'data-testid': 'chats-preview', text: counts(opened.summary) }))),
+        h('p', { class: 'small', text: t('Messages already here stay as they are; nothing is removed.') }),
+        message,
+        h('button', { class: 'btn btn-primary', onclick: add, disabled: busy, 'data-testid': 'chats-add' }, busy ? t('Adding…') : t('Add these chats')),
+        cancel,
+      ];
+    }
+    return [
+      h('h2', { text: t('Bring chats from a file') }),
+      notice('info', h('span', { 'data-testid': 'chats-added', text: result.messages ? `${t('Added.')} ${counts(result)}` : t('Everything in this file is already here.') })),
+      h('button', { class: 'btn btn-primary', 'data-testid': 'chats-open-messages', onclick: () => { close(); app.go('messages'); } }, t('Open Messages')),
+    ];
+  }, { label: t('Bring chats from a file') });
+}
