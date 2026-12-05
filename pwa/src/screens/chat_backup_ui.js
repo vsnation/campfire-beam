@@ -12,7 +12,7 @@ import { deliverExport, CLOUD_MIN_PASSWORD } from '../lib/export.js';
 import { passwordWeakness } from '../lib/password_strength.js';
 import { formatFileSize } from '../lib/wallet_file.js';
 import { chatVaultFor } from '../lib/chat_vault.js';
-import { exportChats, sealChats, readChatsFile, openChats, mergeChats, overlapWith, chatsFileName, ChatBackupError, CHATS_FILE_MAX_BYTES } from '../lib/chat_backup.js';
+import { exportChats, sealChats, readChatsFile, openChats, mergeChats, overlapWith, roomFor, chatsFileName, ChatBackupError, CHATS_FILE_MAX_BYTES } from '../lib/chat_backup.js';
 import { t } from '../lib/i18n.js';
 
 const INPUT_ID = 'chats-file';
@@ -32,8 +32,15 @@ export function chatsProblem(e) {
 
 /** What went wrong while saving or adding (not with the file itself): said as it is, never as "damaged". */
 function stepProblem(e, step) {
-  if (e instanceof ChatBackupError || (e && e.code === 'locked')) return chatsProblem(e);
-  const reason = String((e && e.message) || e).slice(0, 120);
+  if (e instanceof ChatBackupError) return chatsProblem(e);
+  // The reason in the person's words, never an internal message (a record id, an error class name).
+  const name = (e && e.name) || '';
+  const reason =
+    e && (e.code === 'locked' || e.code === 'wrong_secret' || e.code === 'malformed')
+      ? t('Your messages on this device could not be opened.')
+      : name === 'QuotaExceededError'
+        ? t('This device is out of storage space.')
+        : t('Something went wrong.');
   return step === 'save' ? t('The chats file could not be made: {reason} Nothing was saved.', { reason }) : t('The chats could not be added: {reason} Try again; nothing here was removed.', { reason });
 }
 
@@ -93,7 +100,7 @@ export async function exportChatsSheet(app) {
       return;
     }
   } catch (e) {
-    toast(chatsProblem(e));
+    toast(stepProblem(e, 'save'));
     return;
   }
   let step = 'who';
@@ -227,6 +234,7 @@ export async function importChatsSheet(app, f) {
   let outer = null;
   let opened = null;
   let overlap = [];
+  let space = null;
   let result = null;
   let busy = false;
   let message = null;
@@ -273,11 +281,18 @@ export async function importChatsSheet(app, f) {
       rerender();
       try {
         opened = await openChats(outer, pw.value);
-        overlap = await overlapWith(chatVaultFor(app), opened.data);
         pw.value = '';
-        step = 'preview';
       } catch (e) {
         message = notice('error', chatsProblem(e));
+        busy = false;
+        return rerender();
+      }
+      try {
+        overlap = await overlapWith(chatVaultFor(app), opened.data);
+        space = await roomFor(chatVaultFor(app), opened.data);
+        step = 'preview';
+      } catch (e) {
+        message = notice('error', stepProblem(e, 'add'));
       }
       busy = false;
       rerender();
@@ -333,7 +348,13 @@ export async function importChatsSheet(app, f) {
       return [
         h('h2', { text: t('Bring chats from a file') }),
         h('div', { class: 'card file-card' }, h('span', { class: 'ico' }, icon('chat')), h('span', { class: 'main' }, h('div', { class: 't', text: f.name }), h('div', { class: 's', 'data-testid': 'chats-preview', text: counts(opened.summary) }))),
-        overlap.length ? notice('warn', h('span', { 'data-testid': 'chats-overlap', text: t('It adds messages to your chats with {names}. Add them only if this file is your own.', { names }) })) : null,
+        // A file can hold messages in anyone's name: the caution is always there, and names the people here.
+        overlap.length
+          ? notice('warn', h('span', { 'data-testid': 'chats-overlap', text: t('It adds messages to your chats with {names}. Add them only if this file is your own.', { names }) }))
+          : notice('warn', h('span', { 'data-testid': 'chats-caution', text: t('Add chats only from a file you saved yourself: a file can hold messages in anyone\'s name.') })),
+        space && space.fresh > 0 && space.fresh >= space.room - 20
+          ? notice('warn', h('span', { 'data-testid': 'chats-room', text: t('This fills the room for chats on this device: when new chats arrive, the oldest are let go.') }))
+          : null,
         h('p', { class: 'small', text: t('Messages already here stay as they are; nothing is removed. Messages from the file are marked with a file sign.') }),
         message,
         h('button', { class: 'btn btn-primary', onclick: add, disabled: busy, 'data-testid': 'chats-add' }, busy ? t('Adding…') : t('Add these chats')),

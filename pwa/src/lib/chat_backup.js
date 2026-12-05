@@ -25,7 +25,7 @@
 // "this wallet has written here" for delivery notes (lib/chat.js).
 //
 // i18n-ignore-file: errors carry codes; the screens word them
-import { sealWithPassword, openWithPassword, EnvelopeError, PBKDF2_MIN_ITERATIONS } from './envelope.js';
+import { sealWithPassword, openWithPassword, EnvelopeError } from './envelope.js';
 import { cleanMsg, MESSAGES_MAX, CONVERSATIONS_MAX } from './chat_vault.js';
 import { isKey, BODY_MAX_CHARS, MAX_SKEW_MS } from './chat_proto.js';
 
@@ -40,6 +40,9 @@ const LABEL = 'beam-pwa-chats';
 // file this big would hang the page. Refused before anything is read.
 export const CHATS_FILE_MAX_BYTES = 64 * 1024 * 1024;
 const PAD_TO = 64 * 1024;
+// The rounds every chats file is sealed with: the file format's own number (not the app's minimum, which may
+// rise; files already made must still open).
+export const CHATS_FILE_ROUNDS = 600000;
 const NAME_RE = /^[a-z][a-z0-9_]{2,31}$/;
 
 export class ChatBackupError extends Error {
@@ -67,9 +70,10 @@ export async function exportChats(vault) {
 /** The file's text: the chats sealed under `password`. */
 export async function sealChats(data, password) {
   // Padded to the next 64 KB, so the file's size does not tell how much was said (only roughly).
-  const plain = JSON.stringify(data);
-  const padded = JSON.stringify({ ...data, pad: ' '.repeat(PAD_TO - (plain.length % PAD_TO)) });
-  const envelope = await sealWithPassword(padded, password, LABEL);
+  // (in UTF-8 bytes: the file holds bytes, and most scripts take two to four per character)
+  const bytes = new TextEncoder().encode(JSON.stringify(data)).length + 9; // + ',"pad":""'
+  const padded = JSON.stringify({ ...data, pad: ' '.repeat(PAD_TO - (bytes % PAD_TO)) });
+  const envelope = await sealWithPassword(padded, password, LABEL, { iterations: CHATS_FILE_ROUNDS });
   const text = JSON.stringify({ format: CHATS_FILE_FORMAT, v: CHATS_FILE_VERSION, envelope });
   // A file the other device would refuse is not made at all.
   if (text.length > CHATS_FILE_MAX_BYTES) throw new ChatBackupError('tooMuch');
@@ -88,9 +92,9 @@ export function readChatsFile(text, size = text.length) {
   if (!outer || typeof outer !== 'object' || outer.format !== CHATS_FILE_FORMAT) throw new ChatBackupError('notChats');
   if (outer.v !== CHATS_FILE_VERSION) throw new ChatBackupError(Number.isSafeInteger(outer.v) && outer.v > CHATS_FILE_VERSION ? 'newer' : 'notChats');
   if (!outer.envelope || typeof outer.envelope !== 'object' || outer.envelope.walletId !== LABEL) throw new ChatBackupError('notChats');
-  // Chats files are always sealed at PBKDF2_MIN_ITERATIONS: a file asking for more would only make the phone
-  // work for a long time before saying no.
-  if (outer.envelope.iterations !== PBKDF2_MIN_ITERATIONS) throw new ChatBackupError('damaged', 'rounds');
+  // Chats files are always sealed at CHATS_FILE_ROUNDS: a file asking for more would only make the phone work
+  // for a long time before saying no.
+  if (outer.envelope.iterations !== CHATS_FILE_ROUNDS) throw new ChatBackupError('damaged', 'rounds');
   return outer;
 }
 
@@ -226,11 +230,20 @@ function indexLine(msgs, c, cur) {
   return {
     name: (cur && cur.name) || c.name,
     display: (cur && cur.display) || c.display,
-    lastTs: last.ts,
+    // never earlier than it was: a back-dated message from a file must not sink a chat in the list
+    lastTs: Math.max(cur ? cur.lastTs : 0, last.ts),
     lastText: last.body.slice(0, 200),
     lastDir: last.dir,
     unread: cur ? cur.unread : 0,
   };
+}
+
+/** How many of the file's chats are new here, and how much room there is for chats. */
+export async function roomFor(vault, data) {
+  const idx = await vault.index();
+  const here = Object.keys(idx.convs).length;
+  const fresh = data.convs.filter((c) => !idx.convs[c.pk]).length;
+  return { here, fresh, room: CONVERSATIONS_MAX - here };
 }
 
 /** The file's name: the date it was made, nothing about whose chats they are. */

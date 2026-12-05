@@ -13546,6 +13546,21 @@
       "screens/chat_backup_ui.js"
     ]
   },
+  "Your messages on this device could not be opened.": {
+    "where": [
+      "screens/chat_backup_ui.js"
+    ]
+  },
+  "This device is out of storage space.": {
+    "where": [
+      "screens/chat_backup_ui.js"
+    ]
+  },
+  "Something went wrong.": {
+    "where": [
+      "screens/chat_backup_ui.js"
+    ]
+  },
   "The chats file could not be made: {reason} Nothing was saved.": {
     "where": [
       "screens/chat_backup_ui.js"
@@ -13666,6 +13681,16 @@
     ],
     "placeholders": [
       "names"
+    ]
+  },
+  "Add chats only from a file you saved yourself: a file can hold messages in anyone's name.": {
+    "where": [
+      "screens/chat_backup_ui.js"
+    ]
+  },
+  "This fills the room for chats on this device: when new chats arrive, the oldest are let go.": {
+    "where": [
+      "screens/chat_backup_ui.js"
     ]
   },
   "Messages already here stay as they are; nothing is removed. Messages from the file are marked with a file sign.": {

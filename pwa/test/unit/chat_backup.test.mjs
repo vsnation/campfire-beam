@@ -205,6 +205,17 @@ test("a file's size says little about how much was said; a file asking for other
   assert.deepEqual(summary, { chats: 1, messages: 1 }, 'the padding is not read as content');
 });
 
+test('padding counts bytes, so non-Latin chats do not show their volume either; a chat never sinks in the list', async () => {
+  const sized = async (body, n) => (await B.sealChats({ v: 1, convs: [{ pk: A, name: null, display: '', msgs: Array.from({ length: n }, (_, i) => ({ id: id(i + 1), dir: 'in', ts: T0 + i, body })) }] }, PW)).length;
+  for (const body of ['привет, как дела?', 'こんにちは、元気ですか', '안녕하세요']) {
+    assert.equal(await sized(body, 1), await sized(body, 50), body);
+  }
+  const here = vaultOf('ad'.repeat(32));
+  await seed(here, A, [{ id: id(1), dir: 'in', ts: T0 + 1000, body: 'latest here' }]);
+  await B.mergeChats(here, B.cleanChats({ v: 1, convs: [{ pk: A, msgs: [{ id: id(2), dir: 'in', ts: T0 - 8 * 24 * 3600000, body: 'old, from a file' }] }] }, NOW), NOW);
+  assert.equal((await here.index()).convs[A].lastTs, T0 + 1000, 'last activity never moves back');
+});
+
 test("the file's name says when it was made, nothing about whose chats they are", () => {
   assert.equal(B.chatsFileName(Date.UTC(2026, 11, 5, 12)), 'beam-pwa-chats-2026-12-05.json');
 });
