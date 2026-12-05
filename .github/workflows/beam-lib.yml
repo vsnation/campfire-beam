@@ -107,7 +107,7 @@ jobs:
   # macOS arm64 and Android used to be built on a developer Mac and added to the
   # pre-release by hand; built here too, so every library the app pins comes from CI.
   macos:
-    runs-on: macos-14
+    runs-on: macos-15
     timeout-minutes: 150
     env:
       JOBS: 3
@@ -157,6 +157,8 @@ jobs:
       - run: |
           echo "BEAM_CORE_BUILD_ROOT=$RUNNER_TEMP/core" >> "$GITHUB_ENV"
           echo "ANDROID_SDK_ROOT=$ANDROID_HOME" >> "$GITHUB_ENV"
+          # The runner presets ANDROID_NDK to its newest NDK; the build pins r27c (android/env.sh refuses others).
+          echo "ANDROID_NDK=$ANDROID_HOME/ndk/27.2.12479018" >> "$GITHUB_ENV"
 
       - uses: actions/checkout@v6
 
