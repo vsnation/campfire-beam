@@ -2,7 +2,8 @@
 //
 // Save: Beam PWA password (who is asking: anyone holding an unlocked phone could otherwise carry the chats
 // off under a password of their own) -> a password for the file, twice -> sealed -> a fresh tap saves it.
-// Bring in: pick the file -> its password -> what is in it -> "Add these chats". Nothing is removed.
+// Bring in: pick the file -> Beam PWA password -> its password -> what is in it (naming the people here it adds
+// to) -> "Add these chats". Nothing here is removed or pushed out; imported messages keep a file mark.
 import { h } from '../lib/dom.js';
 import { icon } from '../lib/icons.js';
 import { notice, openSheet, toast, focusSoon } from '../lib/ui.js';
@@ -11,7 +12,7 @@ import { deliverExport } from '../lib/export.js';
 import { passwordWeakness } from '../lib/password_strength.js';
 import { formatFileSize } from '../lib/wallet_file.js';
 import { chatVaultFor } from '../lib/chat_vault.js';
-import { exportChats, sealChats, readChatsFile, openChats, mergeChats, chatsFileName, ChatBackupError } from '../lib/chat_backup.js';
+import { exportChats, sealChats, readChatsFile, openChats, mergeChats, overlapWith, chatsFileName, ChatBackupError, CHATS_FILE_MAX_BYTES } from '../lib/chat_backup.js';
 import { t } from '../lib/i18n.js';
 
 const INPUT_ID = 'chats-file';
@@ -197,22 +198,54 @@ export function exportChatsSheet(app) {
   }, { label: t('Save chats to a file') });
 }
 
-/** Bring chats in: the file's password -> what is in it -> added. */
+/**
+ * Bring chats in: the Beam PWA password (an unlocked phone is not enough: a file can add history to anyone's
+ * chats) -> the file's password -> what is in it, naming the people here it adds to -> added.
+ */
 export async function importChatsSheet(app, f) {
-  let step = 'pw';
+  let step = 'who';
   let outer = null;
   let opened = null;
+  let overlap = [];
   let result = null;
   let busy = false;
   let message = null;
-  try {
-    outer = readChatsFile(await f.text(), f.size);
-  } catch (e) {
-    message = notice('error', chatsProblem(e));
+  // The size first: a file of gigabytes is refused before any of it is read.
+  if (f.size > CHATS_FILE_MAX_BYTES) {
+    message = notice('error', chatsProblem(new ChatBackupError('tooBig')));
     step = 'bad';
+  } else {
+    try {
+      outer = readChatsFile(await f.text(), f.size);
+    } catch (e) {
+      message = notice('error', chatsProblem(e));
+      step = 'bad';
+    }
   }
+  const walletPw = field({ 'aria-label': t('Beam PWA password'), placeholder: t('Password'), 'data-testid': 'chats-import-wallet-pw' });
   const pw = field({ 'aria-label': t('Password of the file'), placeholder: t('Password of the file'), 'data-testid': 'chats-file-pw' });
   openSheet((close, rerender) => {
+    const who = async () => {
+      if (busy) return;
+      if (!walletPw.value) {
+        message = notice('warn', t('Enter your Beam PWA password.'));
+        return rerender();
+      }
+      busy = true;
+      rerender();
+      try {
+        await openWithPasswordFor(app, walletPw.value);
+      } catch (e) {
+        busy = false;
+        message = notice('error', e.code === 'wrong_secret' ? t("That password didn't match. Try again.") : e.message);
+        return rerender();
+      }
+      walletPw.value = '';
+      busy = false;
+      message = null;
+      step = 'pw';
+      rerender();
+    };
     const open = async () => {
       if (busy || !pw.value) return;
       busy = true;
@@ -220,6 +253,7 @@ export async function importChatsSheet(app, f) {
       rerender();
       try {
         opened = await openChats(outer, pw.value);
+        overlap = await overlapWith(chatVaultFor(app), opened.data);
         pw.value = '';
         step = 'preview';
       } catch (e) {
@@ -242,11 +276,25 @@ export async function importChatsSheet(app, f) {
       busy = false;
       rerender();
     };
+    walletPw.onkeydown = (e) => {
+      if (e.key === 'Enter') who();
+    };
     pw.onkeydown = (e) => {
       if (e.key === 'Enter') open();
     };
     const cancel = h('button', { class: 'btn btn-text', onclick: () => close(), 'data-testid': 'chats-import-cancel' }, t('Cancel'));
     if (step === 'bad') return [h('h2', { text: t('Bring chats from a file') }), message, cancel];
+    if (step === 'who') {
+      focusSoon(walletPw);
+      return [
+        h('h2', { text: t('Bring chats from a file') }),
+        h('p', { class: 'lead', text: t('Enter your Beam PWA password.') }),
+        h('label', { class: 'field' }, t('Password'), walletPw),
+        message,
+        h('button', { class: 'btn btn-primary', onclick: who, disabled: busy, 'data-testid': 'chats-import-continue' }, busy ? t('Checking…') : t('Continue')),
+        cancel,
+      ];
+    }
     if (step === 'pw') {
       focusSoon(pw);
       return [
@@ -259,18 +307,24 @@ export async function importChatsSheet(app, f) {
       ];
     }
     if (step === 'preview') {
+      // Who it adds to, by name: history from a file sits among a real chat's messages, so the person decides
+      // knowing whose chats change (each imported message also keeps a file mark in the chat).
+      const names = overlap.map((o) => (o.name ? `@${o.name}` : t('someone without a name'))).join(', ');
       return [
         h('h2', { text: t('Bring chats from a file') }),
         h('div', { class: 'card file-card' }, h('span', { class: 'ico' }, icon('chat')), h('span', { class: 'main' }, h('div', { class: 't', text: f.name }), h('div', { class: 's', 'data-testid': 'chats-preview', text: counts(opened.summary) }))),
-        h('p', { class: 'small', text: t('Messages already here stay as they are; nothing is removed.') }),
+        overlap.length ? notice('warn', h('span', { 'data-testid': 'chats-overlap', text: t('It adds messages to your chats with {names}. Add them only if this file is your own.', { names }) })) : null,
+        h('p', { class: 'small', text: t('Messages already here stay as they are; nothing is removed. Messages from the file are marked with a file sign.') }),
         message,
         h('button', { class: 'btn btn-primary', onclick: add, disabled: busy, 'data-testid': 'chats-add' }, busy ? t('Adding…') : t('Add these chats')),
         cancel,
       ];
     }
+    const added = result.messages ? `${t('Added.')} ${counts(result)}` : t('Everything in this file is already here.');
     return [
       h('h2', { text: t('Bring chats from a file') }),
-      notice('info', h('span', { 'data-testid': 'chats-added', text: result.messages ? `${t('Added.')} ${counts(result)}` : t('Everything in this file is already here.') })),
+      notice('info', h('span', { 'data-testid': 'chats-added', text: added })),
+      result.left ? notice('warn', h('span', { 'data-testid': 'chats-left', text: t('Not added, no room: {n}. A chat keeps at most 1,000 messages, and there is room for 500 chats.', { n: result.left }) })) : null,
       h('button', { class: 'btn btn-primary', 'data-testid': 'chats-open-messages', onclick: () => { close(); app.go('messages'); } }, t('Open Messages')),
     ];
   }, { label: t('Bring chats from a file') });

@@ -13633,10 +13633,22 @@
       "screens/chat_backup_ui.js"
     ]
   },
-  "Messages already here stay as they are; nothing is removed.": {
+  "someone without a name": {
     "where": [
-      "screens/chat_backup_ui.js",
-      "screens/messages.js"
+      "screens/chat_backup_ui.js"
+    ]
+  },
+  "It adds messages to your chats with {names}. Add them only if this file is your own.": {
+    "where": [
+      "screens/chat_backup_ui.js"
+    ],
+    "placeholders": [
+      "names"
+    ]
+  },
+  "Messages already here stay as they are; nothing is removed. Messages from the file are marked with a file sign.": {
+    "where": [
+      "screens/chat_backup_ui.js"
     ]
   },
   "Adding…": {
@@ -13657,6 +13669,14 @@
   "Everything in this file is already here.": {
     "where": [
       "screens/chat_backup_ui.js"
+    ]
+  },
+  "Not added, no room: {n}. A chat keeps at most 1,000 messages, and there is room for 500 chats.": {
+    "where": [
+      "screens/chat_backup_ui.js"
+    ],
+    "placeholders": [
+      "n"
     ]
   },
   "Open Messages": {
@@ -20366,6 +20386,11 @@
       "screens/messages.js"
     ]
   },
+  "Messages already here stay as they are; nothing is removed.": {
+    "where": [
+      "screens/messages.js"
+    ]
+  },
   "name": {
     "where": [
       "screens/messages.js"
@@ -20426,6 +20451,11 @@
     ],
     "placeholders": [
       "name"
+    ]
+  },
+  "Brought in from a file": {
+    "where": [
+      "screens/messages.js"
     ]
   },
   "Not sent. Try again": {

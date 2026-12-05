@@ -354,6 +354,30 @@ test('reads run one at a time, and a first read that fails is done again from th
   assert.deepEqual((await bob.chat.messages(A)).map((m) => m.body), ['one']);
 });
 
+test('history brought in from a file: a copy arriving again is not shown twice, and it never turns on delivery notes', async () => {
+  const net = network();
+  const now = () => 1764950000000;
+  const A = `${'a1'.repeat(32)}00`;
+  const B = `${'b2'.repeat(32)}01`;
+  const alice = wallet(net, { name: 'alice', pk: A, secret: 'aa'.repeat(32), now });
+  const bob = wallet(net, { name: 'bob', pk: B, secret: 'bb'.repeat(32), now });
+  await alice.chat.send(B, 'one');
+  const row = net.inboxes.get(C.addr80(bob.addr))[0];
+  // bob brings in a file that already has alice's message, and an "outgoing" one he never wrote here
+  const { mergeChats } = await import('../../src/lib/chat_backup.js');
+  await mergeChats(bob.vault, { v: 1, convs: [{ pk: A, name: 'alice', display: '', msgs: [
+    { id: row.message.id, dir: 'in', ts: row.message.ts, body: 'one' },
+    { id: 'ab'.repeat(16), dir: 'out', ts: row.message.ts - 1, body: 'from the file', state: 'sent' },
+  ] }] }, now());
+  const r = await bob.chat.receive();
+  assert.equal(r.added.length, 0, 'the copy that arrives is the one already here');
+  assert.deepEqual((await bob.chat.messages(A)).map((m) => m.body), ['from the file', 'one']);
+  await alice.chat.send(B, 'two');
+  await bob.chat.receive();
+  const acks = (net.inboxes.get(C.addr80(alice.addr)) || []).filter((x) => x.message && x.message.k === 'ack');
+  assert.equal(acks.length, 0, 'an imported outgoing message does not count as bob having written here');
+});
+
 test('a blocked sender is dropped unread and gets no delivery note; unblocking lets later messages in', async () => {
   const net = network();
   let clock = 1764950000000;

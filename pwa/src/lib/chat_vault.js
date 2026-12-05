@@ -65,6 +65,8 @@ export function cleanMsg(m) {
   const out = { id: m.id, dir: m.dir, ts: m.ts, body: m.body };
   if (m.dir === 'out') out.state = STATES.has(m.state) ? m.state : 'sent';
   if (m.dir === 'in' && m.acked === true) out.acked = true;
+  // Brought in from a chats file (lib/chat_backup.js mergeChats): drawn as such, never counted as written here.
+  if (m.imported === true) out.imported = true;
   return out;
 }
 

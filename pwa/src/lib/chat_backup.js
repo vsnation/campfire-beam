@@ -9,17 +9,28 @@
 // twice, with the same strength rule as a wallet password; without it the file is noise.
 //
 // What goes in: every conversation (the other person's key, the name and display name last seen, the
-// messages) and who is blocked. What does not: where this device's reading stopped, the ids already had, the
+// messages). What does not: who is blocked, where this device's reading stopped, the ids already had, the
 // address messages arrive at. Those belong to the device, and a new device makes its own.
 //
-// Bringing a file in never removes or changes anything: messages are added by id (one already here stays as it
-// is), a blocked key stays blocked, and the device's own state is untouched. Imported messages count as read
-// and get no delivery note: they were answered (or not) on the device they came from.
+// Bringing a file in never removes or changes anything here: messages are added by id (one already here stays as
+// it is), and only what fits: no chat or message already here is ever pushed out, whatever dates the file
+// carries. A file may come from anyone (sent with its password), so it is trusted as little as possible:
+//   - messages dated in the future are left out (they would sort above everything and could never be pushed out);
+//   - outgoing messages that were never sent there are left out (a "Try again" would send them as you);
+//   - who is blocked is not brought in (a file could silently silence a real contact);
+//   - nothing is added to the ids already had (the seen set), which a file could otherwise fill;
+//   - every imported message keeps the mark `imported`, and the thread draws it as brought in from a file;
+//     the preview names the people already here whose chats the file adds to.
+// Imported messages count as read and get no delivery note, and imported outgoing messages do not count as
+// "this wallet has written here" for delivery notes (lib/chat.js).
 //
 // i18n-ignore-file: errors carry codes; the screens word them
 import { sealWithPassword, openWithPassword, EnvelopeError } from './envelope.js';
-import { cleanMsg, MESSAGES_MAX, CONVERSATIONS_MAX, BLOCKED_MAX } from './chat_vault.js';
-import { isKey, BODY_MAX_CHARS } from './chat_proto.js';
+import { cleanMsg, MESSAGES_MAX, CONVERSATIONS_MAX } from './chat_vault.js';
+import { isKey, BODY_MAX_CHARS, MAX_SKEW_MS } from './chat_proto.js';
+
+// Beam PWA's messages started in December 2026; an earlier date is not a real one.
+const EARLIEST_TS = Date.UTC(2026, 10, 1);
 
 export const CHATS_FILE_FORMAT = 'beam-pwa-chats';
 export const CHATS_FILE_VERSION = 1;
@@ -37,16 +48,19 @@ export class ChatBackupError extends Error {
   }
 }
 
-/** Everything a chats file carries, read from the vault: {v, convs: [{pk, name, display, msgs}], blocked}. */
+// A message that was received, or sent (sent or delivered): never one that is still sending or failed.
+const sentOrReceived = (m) => m.dir === 'in' || m.state === 'sent' || m.state === 'delivered';
+
+/** Everything a chats file carries, read from the vault: {v, convs: [{pk, name, display, msgs}]}. */
 export async function exportChats(vault) {
   const idx = await vault.index();
   const convs = [];
   for (const [pk, c] of Object.entries(idx.convs)) {
-    const msgs = await vault.messages(pk);
+    const msgs = (await vault.messages(pk)).filter(sentOrReceived);
     if (!msgs.length) continue;
-    convs.push({ pk, name: c.name || null, display: c.display || '', msgs });
+    convs.push({ pk, name: c.name || null, display: c.display || '', msgs: msgs.map(({ imported, ...m }) => m) });
   }
-  return { v: CHATS_FILE_VERSION, convs, blocked: { ...idx.blocked } };
+  return { v: CHATS_FILE_VERSION, convs };
 }
 
 /** The file's text: the chats sealed under `password`. */
@@ -92,7 +106,7 @@ export async function openChats(outer, password) {
 }
 
 /** Only well-formed entries, within the vault's limits. The file was sealed, but it may come from anywhere. */
-export function cleanChats(raw) {
+export function cleanChats(raw, now = Date.now()) {
   if (!raw || typeof raw !== 'object' || raw.v !== CHATS_FILE_VERSION || !Array.isArray(raw.convs)) throw new ChatBackupError('damaged', 'shape');
   const seen = new Set();
   const convs = [];
@@ -104,50 +118,67 @@ export function cleanChats(raw) {
     for (const m of c.msgs.slice(-MESSAGES_MAX)) {
       const x = cleanMsg(m);
       if (!x || [...x.body].length > BODY_MAX_CHARS || ids.has(`${x.dir}:${x.id}`)) continue;
+      // Not from the future (it would sort above everything here), not before BEAM's messages existed, and only
+      // what was really sent or received: an unsent message would come with a "Try again" that sends it as you.
+      if (x.ts > now + MAX_SKEW_MS || x.ts < EARLIEST_TS || !sentOrReceived(x)) continue;
       ids.add(`${x.dir}:${x.id}`);
-      // what was sending or had failed there is shown as it was; it is not sent from here
+      delete x.imported; // the mark is ours to set, never the file's
       msgs.push(x);
     }
     if (!msgs.length) continue;
     convs.push({ pk: c.pk, name: typeof c.name === 'string' && NAME_RE.test(c.name) ? c.name : null, display: typeof c.display === 'string' ? c.display.slice(0, 64) : '', msgs });
   }
-  const blocked = {};
-  if (raw.blocked && typeof raw.blocked === 'object') {
-    for (const [k, v] of Object.entries(raw.blocked).slice(0, BLOCKED_MAX)) if (isKey(k) && Number.isSafeInteger(v)) blocked[k] = v;
-  }
-  return { v: CHATS_FILE_VERSION, convs, blocked };
+  return { v: CHATS_FILE_VERSION, convs };
 }
 
 /**
- * Adds the file's chats to the vault. Nothing here is removed or changed: a message already here (same
- * direction and id) stays as it is. Resolves with {chats, messages}: the conversations that got anything new,
- * and how many messages were added.
+ * Which of the file's chats are with people already here (so the preview can name them before anything is
+ * added). Resolves with [{pk, name}] for each conversation in the file that this vault already has.
+ */
+export async function overlapWith(vault, data) {
+  const idx = await vault.index();
+  return data.convs.filter((c) => idx.convs[c.pk]).map((c) => ({ pk: c.pk, name: idx.convs[c.pk].name || c.name || null }));
+}
+
+/**
+ * Adds the file's chats to the vault, and only what fits: no chat or message already here is pushed out. A
+ * message already here (same direction and id) stays as it is. New chats are added while there is room for
+ * them (CONVERSATIONS_MAX); a chat here takes only as many messages as it has room for (MESSAGES_MAX).
+ * Resolves with {chats, messages, left}: the conversations that got anything new, how many messages were
+ * added, and how many did not fit.
  */
 export async function mergeChats(vault, data, now = Date.now()) {
   return vault.change(async (tx) => {
     let chats = 0;
     let added = 0;
+    let left = 0;
+    let room = CONVERSATIONS_MAX - Object.keys(tx.index.convs).length;
     for (const c of data.convs) {
+      const cur = tx.index.convs[c.pk];
+      if (!cur && room <= 0) {
+        left += c.msgs.length;
+        continue;
+      }
       const conv = await tx.conv(c.pk);
       const have = new Set(conv.msgs.map((m) => `${m.dir}:${m.id}`));
-      const fresh = c.msgs.filter((m) => !have.has(`${m.dir}:${m.id}`));
-      if (!fresh.length) continue;
-      // Imported messages are read, answered where they came from, and known (a copy arriving again is not new).
-      for (const m of fresh) {
-        if (m.dir === 'in') {
-          m.acked = true;
-          tx.see(c.pk, m.id, m.ts);
-        } else if (m.state === 'sending') {
-          m.state = 'failed';
-        }
+      let fresh = c.msgs.filter((m) => !have.has(`${m.dir}:${m.id}`) && m.ts <= now + MAX_SKEW_MS);
+      const space = MESSAGES_MAX - conv.msgs.length;
+      if (fresh.length > space) {
+        left += fresh.length - Math.max(0, space);
+        fresh = fresh.slice(-Math.max(0, space)); // the newest that fit; nothing here is pushed out
+        if (space <= 0) fresh = [];
       }
-      // One history, oldest first; for the same time, what was here first stays first.
+      if (!fresh.length) continue;
+      // Imported messages are read, answered where they came from, and marked as brought in from a file.
+      for (const m of fresh) {
+        m.imported = true;
+        if (m.dir === 'in') m.acked = true;
+      }
+      // One history by time; for the same time, what was here first stays first.
       conv.msgs = [...conv.msgs.map((m, i) => [m, 0, i]), ...fresh.map((m, i) => [m, 1, i])]
-        .sort((a, b) => a[0].ts - b[0].ts || a[1] - b[1] || a[2] - b[2])
+        .sort((x, y) => x[0].ts - y[0].ts || x[1] - y[1] || x[2] - y[2])
         .map(([m]) => m);
-      if (conv.msgs.length > MESSAGES_MAX) conv.msgs.splice(0, conv.msgs.length - MESSAGES_MAX);
       const last = conv.msgs[conv.msgs.length - 1];
-      const cur = tx.index.convs[c.pk];
       tx.index.convs[c.pk] = {
         name: (cur && cur.name) || c.name,
         display: (cur && cur.display) || c.display,
@@ -156,11 +187,11 @@ export async function mergeChats(vault, data, now = Date.now()) {
         lastDir: last.dir,
         unread: cur ? cur.unread : 0,
       };
+      if (!cur) room--;
       chats++;
       added += fresh.length;
     }
-    for (const [k, v] of Object.entries(data.blocked)) if (!tx.index.blocked[k] && Object.keys(tx.index.blocked).length < BLOCKED_MAX) tx.index.blocked[k] = v;
-    return { chats, messages: added };
+    return { chats, messages: added, left };
   }, now);
 }
 

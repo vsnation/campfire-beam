@@ -1,7 +1,7 @@
 // Chats in a file, in the real app (no money, no name needed): Settings -> Backup -> Chats.
 //   node --test test/e2e/chat_backup.test.mjs
 // A chats file made here with the app's own code is brought in through the file picker: a wrong password
-// is refused, the right one shows what is in it, "Add these chats" adds them, and a second time adds nothing.
+// is refused (after the wallet's own password), the right one shows what is in it, "Add these chats" adds them, and a second time adds nothing.
 // Then the chats are saved to a file (the wallet's password first, a weak file password refused), and that
 // file, opened here with the chosen password, holds the same chats. Screens photographed light and dark.
 import test from 'node:test';
@@ -77,9 +77,12 @@ test('chats in a file: brought in with its password, nothing added twice, saved 
   const card = await page.textContent(tid('chats-card'));
   assert.match(card, /kept only on this device/);
 
-  // Bring it in: a wrong password first
+  // Bring it in: the wallet's password first (an unlocked phone is not enough), then the file's (a wrong one first)
   await page.setInputFiles(tid('chats-file'), file);
-  await page.waitForSelector(tid('chats-file-pw'));
+  await page.waitForSelector(tid('chats-import-wallet-pw'));
+  await page.fill(tid('chats-import-wallet-pw'), WALLET_PW);
+  await page.click(tid('chats-import-continue'));
+  await page.waitForSelector(tid('chats-file-pw'), { timeout: 60000 });
   await both(page, '02-password');
   await page.fill(tid('chats-file-pw'), 'not the password at all');
   await page.click(tid('chats-open'));
@@ -95,9 +98,20 @@ test('chats in a file: brought in with its password, nothing added twice, saved 
   await both(page, '04-added');
   await page.keyboard.press('Escape');
 
+  // In the chat, each message from the file keeps a file mark, so it never passes for one that arrived here
+  await page.evaluate((pk) => window.__campfire.go('chatThread', { pk, name: 'alice' }), A);
+  await waitScreen(page, 'chatThread');
+  await page.waitForFunction(() => document.querySelectorAll('[data-testid="chat-msg"]').length === 2, null, { timeout: 30000 });
+  assert.equal(await page.locator(tid('chat-imported')).count(), 2);
+  assert.equal(await page.locator(tid('chat-retry')).count(), 0, 'no "Try again" on history from a file');
+  await both(page, '04b-thread');
+
   // The same file again adds nothing
   await openBackup(page);
   await page.setInputFiles(tid('chats-file'), file);
+  await page.fill(tid('chats-import-wallet-pw'), WALLET_PW);
+  await page.click(tid('chats-import-continue'));
+  await page.waitForSelector(tid('chats-file-pw'), { timeout: 60000 });
   await page.fill(tid('chats-file-pw'), FILE_PW);
   await page.click(tid('chats-open'));
   await page.click(tid('chats-add'), { timeout: 120000 });

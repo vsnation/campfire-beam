@@ -506,13 +506,16 @@ export function chatThread(app, params = {}) {
 
   function bubble(m, pos) {
     const time = new Date(m.ts).toLocaleTimeString(dateLocale(), { hour: '2-digit', minute: '2-digit' });
-    const failed = m.dir === 'out' && m.state === 'failed';
-    const meta = h('span', { class: 'meta' }, h('span', { text: time }), m.dir === 'out' ? h('span', { class: `tick ${m.state || ''}`, title: t(TICK_WORDS[m.state] || TICK_WORDS.sent), 'aria-label': t(TICK_WORDS[m.state] || TICK_WORDS.sent) }, icon(TICKS[m.state] || 'check')) : null);
+    // An imported message (brought in from a chats file) is never sent again from here.
+    const failed = m.dir === 'out' && m.state === 'failed' && !m.imported;
+    // Brought in from a chats file: marked, so a file cannot pass its messages off as ones that arrived here.
+    const fromFile = m.imported ? h('span', { class: 'from-file', title: t('Brought in from a file'), 'aria-label': t('Brought in from a file'), 'data-testid': 'chat-imported' }, icon('file')) : null;
+    const meta = h('span', { class: 'meta' }, fromFile, h('span', { text: time }), m.dir === 'out' ? h('span', { class: `tick ${m.state || ''}`, title: t(TICK_WORDS[m.state] || TICK_WORDS.sent), 'aria-label': t(TICK_WORDS[m.state] || TICK_WORDS.sent) }, icon(TICKS[m.state] || 'check')) : null);
     const text = displayText(m.body);
     const onlyEmoji = /^\p{Extended_Pictographic}(‍?\p{Extended_Pictographic}|️|\p{Emoji_Modifier})*$/u.test(text) && [...text].length <= 6;
     return h(
       'div',
-      { class: `bubble ${m.dir} ${pos}${failed ? ' failed' : ''}${onlyEmoji ? ' emoji' : ''}`, 'data-testid': 'chat-msg', 'data-dir': m.dir, 'data-state': m.state || '' },
+      { class: `bubble ${m.dir} ${pos}${failed ? ' failed' : ''}${onlyEmoji ? ' emoji' : ''}${m.imported ? ' imported' : ''}`, 'data-testid': 'chat-msg', 'data-dir': m.dir, 'data-state': m.state || '' },
       h('div', { class: 'text' }, text, meta),
       failed ? h('button', { class: 'retry', type: 'button', 'data-testid': 'chat-retry', onclick: () => send(m.body, m.id) }, icon('refresh'), t('Not sent. Try again')) : null,
     );
