@@ -171,10 +171,18 @@ jobs:
       - name: Build the library (verify_lib.sh --static runs inside)
         run: scripts/beam/core/lib/build_lib_android.sh
 
+      # The app's manifest also pins Android wallet-api and beam-wallet (scripts/beam/core/manifest.json,
+      # kBeamBinaryManifest): built here from the same tree, verified (verify_android.sh runs inside).
+      - name: Android wallet-api and beam-wallet
+        run: scripts/beam/core/android/build_wallet_api.sh
+
       - name: Check and package
         run: |
           mkdir dist
           for key in android-arm64 android-x86_64; do
+            for b in wallet-api beam-wallet; do
+              cp "$BEAM_CORE_BUILD_ROOT/out/$key/$b" "dist/$key-$b"
+            done
             lib="$BEAM_CORE_BUILD_ROOT/out/lib-$key/libbeam_core.so"
             file "$lib"
             if strings -a "$lib" | grep -E '/home/runner'; then
