@@ -336,6 +336,11 @@ export function chatVaultFor(app, kv = null) {
   return vault;
 }
 
+/** The vault of the wallet open now (after Messages opened it), or null: for the browser tests' own seeding. */
+export function openedChatVault() {
+  return current ? current.vault : null;
+}
+
 export function forgetChatVault() {
   current = null;
 }

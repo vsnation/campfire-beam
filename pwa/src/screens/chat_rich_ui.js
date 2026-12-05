@@ -10,7 +10,7 @@ import { notice, openSheet, toast, primary, textButton, copyText } from '../lib/
 import { formatAmount } from '../lib/amount.js';
 import { wallet } from '../lib/wallet.js';
 import { displayText } from '../lib/chat_proto.js';
-import { IMAGE_MIMES, AUDIO_MIMES, POLL_OPTIONS_MAX, POLL_OPTION_MAX, POLL_TEXT_MAX } from '../lib/chat_content.js';
+import { IMAGE_MIMES, AUDIO_MIMES, POLL_OPTIONS_MAX, POLL_OPTION_MAX, POLL_TEXT_MAX, plainText } from '../lib/chat_content.js';
 import { fitPhoto, packFile, recordVoice, PHOTO_TARGET, VOICE_MAX_SECONDS } from '../lib/chat_media.js';
 import { deliverExport } from '../lib/export.js';
 import { formatFileSize } from '../lib/wallet_file.js';
@@ -30,7 +30,7 @@ export function forgetMedia() {
 function quote(m, msgs, nameOf) {
   const q = msgs.find((x) => x.id === m.re);
   const who = q ? (q.dir === 'out' ? t('You') : nameOf(q.from) || '') : '';
-  const what = q ? displayText(q.body || (q.file ? `📎 ${q.file.name}` : q.poll ? `📊 ${q.poll.q}` : '')).slice(0, 90) : t('A message that is not here');
+  const what = q ? plainText(displayText(q.body || (q.file ? `📎 ${q.file.name}` : q.poll ? `📊 ${q.poll.q}` : ''))).slice(0, 90) : t('A message that is not here');
   return h('div', { class: 'quote', 'data-testid': 'chat-quote', 'data-re': m.re, role: 'button', tabindex: '0' }, who ? h('strong', { text: who }) : null, h('span', { text: what }));
 }
 
@@ -190,7 +190,7 @@ export function onHold(el, fn) {
 /** The bar above the composer while replying: what is being answered, and × to stop. */
 export function replyBar(m, nameOf, onCancel) {
   if (!m) return null;
-  return h('div', { class: 'reply-bar', 'data-testid': 'chat-reply-bar' }, icon('reply'), h('div', { class: 'main' }, h('strong', { text: m.dir === 'out' ? t('You') : nameOf(m.from) || '' }), h('span', { text: displayText(m.body || (m.file ? m.file.name : m.poll ? m.poll.q : '')).slice(0, 80) })), h('button', { class: 'icon-btn', type: 'button', 'aria-label': t('Cancel'), onclick: onCancel }, icon('close')));
+  return h('div', { class: 'reply-bar', 'data-testid': 'chat-reply-bar' }, icon('reply'), h('div', { class: 'main' }, h('strong', { text: m.dir === 'out' ? t('You') : nameOf(m.from) || '' }), h('span', { text: plainText(displayText(m.body || (m.file ? m.file.name : m.poll ? m.poll.q : ''))).slice(0, 80) })), h('button', { class: 'icon-btn', type: 'button', 'aria-label': t('Cancel'), onclick: onCancel }, icon('close')));
 }
 
 /** Sends a picked photo or file, fitted to the conversation's budget first; progress in a toast. */

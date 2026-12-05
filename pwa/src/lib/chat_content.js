@@ -190,3 +190,15 @@ export const b64 = (u8) => {
   return btoa(s);
 };
 export const unb64 = (s) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
+
+/** Text without its formatting marks (**, __, _, ~~, `, ```), for one-line places: quotes, the reply bar, the
+ * chat list. Links stay as they are. */
+export function plainText(text) {
+  return String(text || '')
+    .replace(/```([\s\S]+?)```/g, '$1')
+    .replace(/`([^`\n]+)`/g, '$1')
+    .replace(/\*\*([^*\n]+?)\*\*/g, '$1')
+    .replace(/__([^_\n]+?)__/g, '$1')
+    .replace(/(?<![\p{L}\p{N}_])_([^_\n]+?)_(?![\p{L}\p{N}_])/gu, '$1')
+    .replace(/~~([^~\n]+?)~~/g, '$1');
+}

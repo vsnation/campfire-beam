@@ -23,7 +23,7 @@ import { loadShader } from './shaders.js';
 import { readContractTx, entryFee, toHex, fromHex, le, concat, bytesEqual, spendText } from './contract_tx.js';
 import { keyHashOf, CHAT_CID } from './dapps/policy.js';
 import * as P from './chat_proto.js';
-import { parseBody, parseRich, PART_BYTES, FILE_MAX_BYTES, IMAGE_MIMES, AUDIO_MIMES, sniff, b64, unb64 } from './chat_content.js';
+import { parseBody, parseRich, PART_BYTES, FILE_MAX_BYTES, IMAGE_MIMES, AUDIO_MIMES, sniff, b64, unb64, plainText } from './chat_content.js';
 import { budgetFor, unpack } from './chat_media.js';
 
 export { CHAT_CID };
@@ -1067,7 +1067,7 @@ export function createChat(deps) {
           old.ts = ts;
         } else c.msgs.push({ id, dir: 'out', ts, body, state: 'sending' });
         const cur = tx.index.convs[key] || { unread: 0 };
-        tx.index.convs[key] = { ...cur, name: view.group.name, display: '', lastTs: ts, lastText: body.slice(0, 200), lastDir: 'out' };
+        tx.index.convs[key] = { ...cur, name: view.group.name, display: '', lastTs: ts, lastText: plainText(body).slice(0, 200), lastDir: 'out' };
       }, ts);
       let state = 'sent';
       try {
@@ -1118,7 +1118,7 @@ export function createChat(deps) {
           old.ts = ts;
         } else c.msgs.push({ id, dir: 'out', ts, body, state: 'sending' });
         const cur = tx.index.convs[pk] || { unread: 0 };
-        tx.index.convs[pk] = { ...cur, name: peer.name, display: peer.display, lastTs: ts, lastText: body.slice(0, 200), lastDir: 'out' };
+        tx.index.convs[pk] = { ...cur, name: peer.name, display: peer.display, lastTs: ts, lastText: plainText(body).slice(0, 200), lastDir: 'out' };
       }, ts);
       let state = 'sent';
       try {
@@ -1129,7 +1129,7 @@ export function createChat(deps) {
       await vault.change(async (tx) => {
         const x = (await tx.conv(pk)).msgs.find((y) => y.dir === 'out' && y.id === id);
         if (x && x.state === 'sending') x.state = state;
-        if (!tx.index.convs[pk]) tx.index.convs[pk] = { name: peer.name, display: peer.display, lastTs: ts, lastText: body.slice(0, 200), lastDir: 'out', unread: 0 };
+        if (!tx.index.convs[pk]) tx.index.convs[pk] = { name: peer.name, display: peer.display, lastTs: ts, lastText: plainText(body).slice(0, 200), lastDir: 'out', unread: 0 };
       }, now());
       if (state === 'failed') throw new ChatError('sendFailed', t('This message was not sent. Try again.'), { id });
       return { id, ts, state };
@@ -1369,7 +1369,7 @@ export function previewOf(m) {
   }
   if (m.poll) return `📊 ${m.poll.q}`;
   if (m.tip) return `💸 ${m.tip.aid ? t('Tokens sent') : t('BEAM sent')}`;
-  return m.body;
+  return plainText(m.body);
 }
 
 /** A random non-zero 64-bit number, as decimal text: makes a new group's id (with this wallet's key). */
