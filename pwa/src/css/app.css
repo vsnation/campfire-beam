@@ -1252,3 +1252,38 @@ details.more.card { padding: 12px 16px; }
 .fuddle-more { justify-content: center; }
 .fuddle-status > div:not(.fuddle-clock) { display: flex; flex-direction: column; gap: 8px; }
 .fuddle-cost .kv .v, .fuddle-result .kv .v, .fuddle-tour-head .kv .v { white-space: nowrap; }
+
+/* Messages (screens/messages.js): an @ field, the price drawn as − BEAM → locked liquidity, the chat list, bubbles. */
+.hero-mini { display: flex; flex-direction: column; align-items: center; gap: 6px; }
+.hero-mini .title { margin: 4px 0 0; }
+.at-input { display: flex; align-items: center; gap: 0; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); padding-left: 12px; }
+.at-input .at { font-weight: 700; color: var(--muted); }
+.at-input .input { border: 0; background: none; flex: 1; min-width: 0; padding-left: 4px; }
+.at-input:focus-within { border-color: var(--primary); }
+#app p.ok { color: var(--success); }
+#app p.bad { color: var(--error); }
+.flow-card { display: flex; flex-direction: column; gap: 6px; }
+.flow-row { display: flex; align-items: center; justify-content: center; gap: 10px; font-size: 20px; font-weight: 700; flex-wrap: wrap; }
+.flow-row svg { width: 20px; height: 20px; color: var(--muted); transform: rotate(45deg); }
+.flow-row .flow-out { color: var(--out-text); }
+.flow-row .flow-lock { display: inline-flex; align-items: center; gap: 4px; font-size: 16px; }
+.flow-row .flow-lock svg { transform: none; color: var(--text); width: 18px; height: 18px; }
+.flow-card details summary { cursor: pointer; color: var(--muted); text-align: center; }
+.me-card { display: flex; align-items: center; gap: 12px; }
+.me-card .main .t { font-weight: 700; }
+.me-card .main .s { font-size: 13px; color: var(--muted); }
+.avatar { font-weight: 700; font-size: 13px; letter-spacing: 0.02em; }
+.me-card .avatar { width: 40px; height: 40px; border-radius: 50%; display: flex; align-items: center; justify-content: center; background: var(--secondary); color: var(--on-secondary); flex: none; }
+.chat-row .badge { min-width: 22px; height: 22px; padding: 0 6px; border-radius: 11px; background: var(--primary); color: var(--on-primary); font-size: 12px; font-weight: 700; display: inline-flex; align-items: center; justify-content: center; }
+.chat-screen .content { padding-bottom: 96px; }
+.chat-thread { display: flex; flex-direction: column; gap: 6px; }
+.bubble { max-width: 82%; padding: 8px 12px; border-radius: 16px; background: var(--surface); border: 1px solid var(--border); align-self: flex-start; }
+.bubble.out { align-self: flex-end; background: var(--secondary); color: var(--on-secondary); border-color: transparent; }
+.bubble.failed { opacity: 0.85; border: 1px dashed var(--error); }
+.bubble .text { white-space: pre-wrap; overflow-wrap: anywhere; }
+.bubble .meta { font-size: 11px; opacity: 0.7; text-align: right; margin-top: 2px; }
+.bubble.out .btn-text { color: inherit; padding: 0; min-height: 0; }
+.chat-composer { position: fixed; left: 0; right: 0; bottom: 0; display: flex; gap: 8px; align-items: flex-end; padding: 10px 12px calc(10px + env(safe-area-inset-bottom)); background: var(--bg); border-top: 1px solid var(--border); max-width: 640px; margin: 0 auto; }
+.chat-composer .chat-input { flex: 1; resize: none; min-height: 44px; max-height: 160px; }
+.chat-composer .chat-send { width: 48px; min-width: 48px; height: 44px; padding: 0; display: flex; align-items: center; justify-content: center; border-radius: 50%; }
+.chat-composer .chat-send svg { width: 20px; height: 20px; }

@@ -54,3 +54,19 @@ test('the bridge pipes named in Activity are exactly the bridge routes', async (
   const { BRIDGE_PIPES } = await import('../../src/lib/wallet.js');
   assert.deepEqual([...BRIDGE_PIPES].sort(), ROUTES.map((r) => r.beamPipeCid).sort());
 });
+
+test('messages: a name is one transaction of DEX calls and the chat call, titled as the name', () => {
+  const CHAT = 'e556bf67566cd248991069d38319e749288203a10faffaaffc6e923f3e93c5fc';
+  const reg = {
+    tx_type: 12,
+    status: 3,
+    invoke_data: [
+      { contract_id: DEX, amounts: [{ asset_id: 0, amount: 502874206 }, { asset_id: 47, amount: -1976239 }] },
+      { contract_id: DEX, amounts: [{ asset_id: 0, amount: 497902523 }, { asset_id: 47, amount: 1976239 }, { asset_id: 60, amount: -26860328 }] },
+      { contract_id: CHAT, amounts: [{ asset_id: 60, amount: 26860328 }] },
+    ],
+  };
+  assert.equal(contractKind(reg), 'chat');
+  assert.equal(contractLabel(reg), 'Messages name');
+  assert.equal(contractLabel(tx(CHAT, [])), 'Messages');
+});

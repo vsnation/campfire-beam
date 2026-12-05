@@ -3,6 +3,7 @@ import { svg } from './dom.js';
 
 const P = {
   back: ['M15 18l-6-6 6-6'],
+  chat: ['M4 5h16v11H10l-5 4v-4H4z', 'M8 9.5h8', 'M8 12.5h5'],
   close: ['M6 6l12 12', 'M18 6L6 18'],
   send: ['M7 17L17 7', 'M8 7h9v9'],
   receive: ['M17 7L7 17', 'M16 17H7V8'],

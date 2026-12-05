@@ -42,6 +42,7 @@
     "e2e:engine-privilege": "node tools/stage_engine.mjs && node --test --test-concurrency=1 test/e2e/engine_privilege.test.mjs",
     "e2e:live:names-airdrop": "node tools/stage_engine.mjs && node tools/build.mjs && node test/e2e/live_names_airdrop.mjs",
     "e2e:live:airdrop-v3": "node tools/stage_engine.mjs && node tools/build.mjs && node test/e2e/live_airdrop_v3.mjs",
+    "e2e:live:chat": "node tools/stage_engine.mjs && node tools/build.mjs && node test/e2e/live_chat.mjs",
     "e2e:live:vault-claim": "node tools/stage_engine.mjs && node tools/build.mjs && node test/e2e/live_vault_claim.mjs",
     "e2e:buy": "node tools/stage_engine.mjs && node tools/build.mjs && node --test --test-concurrency=1 test/e2e/buy.test.mjs",
     "e2e:bridge-ui": "node tools/stage_engine.mjs && node tools/build.mjs && node --test --test-concurrency=1 test/e2e/bridge_ui.test.mjs",

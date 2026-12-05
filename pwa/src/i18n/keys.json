@@ -497,6 +497,7 @@
       "screens/contacts.js",
       "screens/dapps.js",
       "screens/fuddle.js",
+      "screens/messages.js",
       "screens/passkey_setup.js",
       "screens/scan_sheet.js",
       "screens/wallet_data.js",
@@ -1940,6 +1941,7 @@
       "screens/fast_start.js",
       "screens/fuddle.js",
       "screens/install.js",
+      "screens/messages.js",
       "screens/minter_create.js",
       "screens/minter_mint.js",
       "screens/minter_token.js",
@@ -2249,7 +2251,8 @@
   },
   "A name is 3 to 32 letters a-z, digits and _, starting with a letter.": {
     "where": [
-      "lib/chat.js"
+      "lib/chat.js",
+      "screens/messages.js"
     ]
   },
   "That display name cannot be used.": {
@@ -2277,7 +2280,8 @@
   },
   "That is you.": {
     "where": [
-      "lib/chat.js"
+      "lib/chat.js",
+      "screens/messages.js"
     ]
   },
   "This message is too long.": {
@@ -2287,7 +2291,8 @@
   },
   "This person no longer has a name, so messages cannot reach them.": {
     "where": [
-      "lib/chat.js"
+      "lib/chat.js",
+      "screens/messages.js"
     ]
   },
   "This message was not sent. Try again.": {
@@ -2924,6 +2929,7 @@
       "lib/contracts.js",
       "screens/airdrop.js",
       "screens/fuddle.js",
+      "screens/messages.js",
       "screens/names.js",
       "screens/pool_parts.js"
     ]
@@ -8218,6 +8224,18 @@
       "lib/wallet.js"
     ]
   },
+  "Messages name": {
+    "where": [
+      "lib/wallet.js"
+    ]
+  },
+  "Messages": {
+    "where": [
+      "lib/wallet.js",
+      "screens/home.js",
+      "screens/messages.js"
+    ]
+  },
   "Token minter": {
     "where": [
       "lib/wallet.js"
@@ -9102,6 +9120,7 @@
       "screens/burn.js",
       "screens/coins.js",
       "screens/fuddle.js",
+      "screens/messages.js",
       "screens/minter_create.js",
       "screens/minter_mint.js",
       "screens/name_detail.js",
@@ -10006,6 +10025,7 @@
     "where": [
       "screens/airdrop_batches.js",
       "screens/backup.js",
+      "screens/messages.js",
       "screens/minter_create.js",
       "screens/name_detail.js",
       "screens/name_sell.js",
@@ -13879,6 +13899,20 @@
       "screens/consent.js"
     ]
   },
+  "Pay {amount} for {name}": {
+    "where": [
+      "screens/consent.js"
+    ],
+    "placeholders": [
+      "amount",
+      "name"
+    ]
+  },
+  "Get messages on this device": {
+    "where": [
+      "screens/consent.js"
+    ]
+  },
   "Confirm your name": {
     "where": [
       "screens/consent.js"
@@ -13989,6 +14023,11 @@
       "screens/consent.js"
     ]
   },
+  "Get messages here": {
+    "where": [
+      "screens/consent.js"
+    ]
+  },
   "You add": {
     "where": [
       "screens/consent.js",
@@ -14038,6 +14077,16 @@
     "placeholders": [
       "deposit",
       "fee"
+    ]
+  },
+  "Yours for good.": {
+    "where": [
+      "screens/consent.js"
+    ]
+  },
+  "The name never expires. The BEAM becomes BEAM + NPH liquidity locked in the messages contract, where nobody can take it out.": {
+    "where": [
+      "screens/consent.js"
     ]
   },
   "Nobody can undo this.": {
@@ -15216,6 +15265,7 @@
   "Checking {name}…": {
     "where": [
       "screens/dapps.js",
+      "screens/messages.js",
       "screens/names.js"
     ],
     "placeholders": [
@@ -15986,6 +16036,7 @@
       "screens/eth_home.js",
       "screens/eth_send.js",
       "screens/home.js",
+      "screens/messages.js",
       "screens/send.js",
       "screens/token.js"
     ]
@@ -19928,6 +19979,251 @@
       "screens/settings.js"
     ]
   },
+  "Your messages on this device could not be opened, so they were left exactly as they are. Lock and unlock the wallet, then try again.": {
+    "where": [
+      "screens/messages.js"
+    ]
+  },
+  "Something went wrong. Try again.": {
+    "where": [
+      "screens/messages.js"
+    ]
+  },
+  "Opening your messages…": {
+    "where": [
+      "screens/messages.js"
+    ]
+  },
+  "yourname": {
+    "where": [
+      "screens/messages.js"
+    ]
+  },
+  "Your @name": {
+    "where": [
+      "screens/messages.js"
+    ]
+  },
+  "Get a name": {
+    "where": [
+      "screens/messages.js"
+    ]
+  },
+  "Once. Never expires.": {
+    "where": [
+      "screens/messages.js"
+    ]
+  },
+  "Where it goes": {
+    "where": [
+      "screens/messages.js"
+    ]
+  },
+  "{amount} becomes liquidity in the BEAM/NPH pool, locked in the messages contract for good. {fee} is the network fee.": {
+    "where": [
+      "screens/messages.js"
+    ],
+    "placeholders": [
+      "amount",
+      "fee"
+    ]
+  },
+  "3 to 32 letters a-z, digits and _": {
+    "where": [
+      "screens/messages.js"
+    ]
+  },
+  "{name} is free": {
+    "where": [
+      "screens/messages.js"
+    ],
+    "placeholders": [
+      "name"
+    ]
+  },
+  "{name} is taken": {
+    "where": [
+      "screens/messages.js",
+      "screens/names.js"
+    ],
+    "placeholders": [
+      "name"
+    ]
+  },
+  "{name} looks too much like a name that exists": {
+    "where": [
+      "screens/messages.js"
+    ],
+    "placeholders": [
+      "name"
+    ]
+  },
+  "Paused: {reason}.": {
+    "where": [
+      "screens/messages.js"
+    ],
+    "placeholders": [
+      "reason"
+    ]
+  },
+  "You need {amount}. You have {have}.": {
+    "where": [
+      "screens/messages.js"
+    ],
+    "placeholders": [
+      "amount",
+      "have"
+    ]
+  },
+  "Get {name}": {
+    "where": [
+      "screens/messages.js"
+    ],
+    "placeholders": [
+      "name"
+    ]
+  },
+  "Private messages": {
+    "where": [
+      "screens/messages.js"
+    ]
+  },
+  "Write to anyone by @name. Only they can read it.": {
+    "where": [
+      "screens/messages.js"
+    ]
+  },
+  "{name} is yours": {
+    "where": [
+      "screens/messages.js"
+    ],
+    "placeholders": [
+      "name"
+    ]
+  },
+  "Start a chat": {
+    "where": [
+      "screens/messages.js"
+    ]
+  },
+  "The name did not go through": {
+    "where": [
+      "screens/messages.js"
+    ]
+  },
+  "Nothing left your wallet. Someone may have taken the name first, or the price moved. Try again.": {
+    "where": [
+      "screens/messages.js"
+    ]
+  },
+  "{name} is on its way": {
+    "where": [
+      "screens/messages.js"
+    ],
+    "placeholders": [
+      "name"
+    ]
+  },
+  "Yours once the network confirms it, usually within 2 minutes. You can leave this screen.": {
+    "where": [
+      "screens/messages.js"
+    ]
+  },
+  "Only the person you write to can read it.": {
+    "where": [
+      "screens/messages.js"
+    ]
+  },
+  "Messages to {name} go to another device.": {
+    "where": [
+      "screens/messages.js"
+    ],
+    "placeholders": [
+      "name"
+    ]
+  },
+  "Get them here": {
+    "where": [
+      "screens/messages.js"
+    ]
+  },
+  "No chats yet.": {
+    "where": [
+      "screens/messages.js"
+    ]
+  },
+  "Write to someone by their @name.": {
+    "where": [
+      "screens/messages.js"
+    ]
+  },
+  "No name now": {
+    "where": [
+      "screens/messages.js"
+    ]
+  },
+  "Sent. Messages arrive here once the network confirms it.": {
+    "where": [
+      "screens/messages.js"
+    ]
+  },
+  "New chat": {
+    "where": [
+      "screens/messages.js"
+    ]
+  },
+  "name": {
+    "where": [
+      "screens/messages.js"
+    ]
+  },
+  "Their @name": {
+    "where": [
+      "screens/messages.js"
+    ]
+  },
+  "Nobody has {name}.": {
+    "where": [
+      "screens/messages.js"
+    ],
+    "placeholders": [
+      "name"
+    ]
+  },
+  "{name} belongs to someone else now. Your old chat with the previous owner stays separate.": {
+    "where": [
+      "screens/messages.js"
+    ],
+    "placeholders": [
+      "name"
+    ]
+  },
+  "Write to {name}": {
+    "where": [
+      "screens/messages.js"
+    ],
+    "placeholders": [
+      "name"
+    ]
+  },
+  "Message": {
+    "where": [
+      "screens/messages.js"
+    ]
+  },
+  "Say hello. Only {name} can read it.": {
+    "where": [
+      "screens/messages.js"
+    ],
+    "placeholders": [
+      "name"
+    ]
+  },
+  "Not sent. Try again": {
+    "where": [
+      "screens/messages.js"
+    ]
+  },
   "No maximum": {
     "where": [
       "screens/minter.js",
@@ -21418,14 +21714,6 @@
     ],
     "placeholders": [
       "date"
-    ]
-  },
-  "{name} is taken": {
-    "where": [
-      "screens/names.js"
-    ],
-    "placeholders": [
-      "name"
     ]
   },
   "Its registration lapsed, but its owner can still renew it until {date}. After that anyone can register it.": {
