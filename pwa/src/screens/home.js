@@ -291,7 +291,9 @@ export default function home(app) {
     tile('open-dapps', 'apps', t('dApps'), 'dapps', t('dApps: Beam DEX, NFT Gallery and more')),
     tile('names', 'at', t('BEAM names'), 'names'),
     tile('airdrop', 'gift', t('Airdrop'), 'airdrop', t('Airdrop codes')),
-    tile('messages', 'chat', t('Messages'), 'messages'),
+    // "Chats" on the tile (a short word in every language: "Messages" was cut on a 360 px phone in English, at
+    // 375 in German, Russian, Portuguese); the screen it opens is called Messages, and so is the tile to a reader.
+    tile('messages', 'chat', t('Chats'), 'messages', t('Messages')),
     h('button', { class: 'tile', type: 'button', onclick: () => openTokensMenu(app), 'data-testid': 'tokens-entry', 'aria-label': t('Tokens: create your own, mint more, burn') }, h('span', { class: 'ico' }, icon('coins')), h('span', { class: 't', text: t('Tokens') })),
   );
 

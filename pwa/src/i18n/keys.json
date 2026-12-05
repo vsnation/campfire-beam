@@ -19720,6 +19720,11 @@
       "screens/names.js"
     ]
   },
+  "Chats": {
+    "where": [
+      "screens/home.js"
+    ]
+  },
   "Tokens: create your own, mint more, burn": {
     "where": [
       "screens/home.js"
