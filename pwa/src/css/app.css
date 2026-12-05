@@ -1281,7 +1281,6 @@ details.more.card { padding: 12px 16px; }
 .avatar[data-hue="0"] { --av-h: 170; } .avatar[data-hue="1"] { --av-h: 205; } .avatar[data-hue="2"] { --av-h: 260; } .avatar[data-hue="3"] { --av-h: 300; }
 .avatar[data-hue="4"] { --av-h: 340; } .avatar[data-hue="5"] { --av-h: 20; } .avatar[data-hue="6"] { --av-h: 140; } .avatar[data-hue="7"] { --av-h: 230; }
 .avatar.big { width: 72px; height: 72px; font-size: 30px; }
-.me-card .avatar { width: 44px; height: 44px; }
 
 /* The chat list: name and time on one line, the last words and the unread count on the next. */
 .chat-row { display: flex; align-items: center; gap: 12px; width: 100%; padding: 10px 14px; border: 0; background: none; color: var(--text); text-align: left; cursor: pointer; font: inherit; }
@@ -1306,7 +1305,8 @@ details.more.card { padding: 12px 16px; }
 .chat-head .s { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; font-weight: 500; color: var(--muted); }
 .chat-head .s svg { width: 12px; height: 12px; }
 .chat-screen .content { padding-bottom: 92px; }
-.chat-thread { display: flex; flex-direction: column; gap: 2px; padding-top: 4px; }
+/* margin-top:auto: a short conversation sits just above the composer, as in any chat. */
+.chat-thread { display: flex; flex-direction: column; gap: 2px; padding-top: 4px; margin-top: auto; }
 .chat-day { align-self: center; margin: 12px 0 6px; }
 .chat-day span { display: inline-block; padding: 3px 12px; border-radius: 12px; background: var(--surface); border: 1px solid var(--border); font-size: 12px; font-weight: 600; color: var(--muted); }
 .bubble { position: relative; max-width: min(78%, 480px); padding: 7px 11px 6px; border-radius: 18px; background: var(--surface); color: var(--text); align-self: flex-start; box-shadow: 0 1px 1px rgba(0, 0, 0, 0.12); }
@@ -1353,7 +1353,13 @@ details.more.card { padding: 12px 16px; }
 .chat-menu .row + .row { border-top: 1px solid var(--border); }
 .chat-menu .row svg { width: 20px; height: 20px; flex: none; }
 .chat-menu .row .t { font-weight: 600; }
-.chat-menu .row .s { font-size: 13px; color: var(--muted); margin-top: 2px; }
+.chat-menu .row .s { font-size: 13px; color: var(--muted); margin-top: 2px; white-space: normal; overflow: visible; }
 .chat-menu .row.danger, .chat-menu .row.danger .t { color: var(--error); }
 .chat-blocked { display: flex; align-items: center; justify-content: center; gap: 10px; max-width: 640px; margin: 0 auto; min-height: 44px; color: var(--muted); font-size: 14px; }
 .chat-row .tag { flex: none; font-size: 11px; font-weight: 700; padding: 2px 7px; border-radius: 8px; background: var(--surface-2); color: var(--muted); }
+
+/* The person's own @name above the chats: a line, not a card. */
+.me-card { padding: 2px 4px 12px; border-bottom: 1px solid var(--border); }
+.me-card .avatar { width: 36px; height: 36px; font-size: 15px; }
+.me-card .main .s { display: flex; align-items: center; gap: 5px; }
+.me-card .main .s svg { width: 12px; height: 12px; flex: none; }

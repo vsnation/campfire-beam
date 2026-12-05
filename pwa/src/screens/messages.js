@@ -64,11 +64,14 @@ function poller(app, alive, onNew) {
     if (stopped || !alive() || running) return;
     running = true;
     try {
+      // Read until nothing new is left (an answer can stop short of a full batch: the engine caps its size), at
+      // most 50 reads a beat, so someone sending without pause cannot keep this from resting.
       let r;
+      let reads = 0;
       do {
         r = await chat.receive();
         if (r.added.length) onNew(r.added);
-      } while (r.more && !stopped);
+      } while (r.more && !stopped && ++reads < 50);
     } catch {
       /* tried again shortly */
     } finally {
@@ -286,7 +289,8 @@ export default function messages(app) {
       return put(body, notice('error', why(e)), secondary(t('Try again'), load));
     }
     if (!alive) return;
-    const head = h('div', { class: 'card me-card', 'data-testid': 'chat-me' }, avatar(me.profile.name), h('div', { class: 'main' }, h('div', { class: 't', text: at(me.profile.name) }), h('div', { class: 's', text: t('Only the person you write to can read it.') })));
+    // Who you are here: a slim line above the chats, not a card, so it never reads as a conversation.
+    const head = h('div', { class: 'me-card', 'data-testid': 'chat-me' }, avatar(me.profile.name), h('div', { class: 'main' }, h('div', { class: 't', text: at(me.profile.name) }), h('div', { class: 's' }, icon('lock'), h('span', { text: t('Only the person you write to can read it.') }))));
     const moved =
       where === 'elsewhere'
         ? notice('warn', h('strong', { text: `${t('Messages to {name} go to another device.', { name: at(me.profile.name) })} ` }), h('button', { class: 'btn btn-text btn-small inline', type: 'button', 'data-testid': 'chat-move-here', onclick: () => moveHere() }, t('Get them here')))
