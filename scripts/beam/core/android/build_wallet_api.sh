@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Build BEAM's Android core, wallet-api and beam-wallet, for arm64-v8a and x86_64 from
-# tag beam-7.5.14493 with Campfire's core patches (../patches) plus the Android-only
+# tag beam-7.5.14548 with Campfire's core patches (../patches) plus the Android-only
 # ones (./patches).
 #
 #   scripts/beam/core/android/build_deps.sh          # once: static OpenSSL + Boost per ABI
@@ -17,7 +17,7 @@
 #
 # Source tree: a PRIVATE clone at $BUILD_ROOT/android/src. It is never the shared
 # desktop tree ($BUILD_ROOT/beam) and never ~/beam: it is cloned from the shared tree
-# when that exists (local, no network; full history, so the version is 7.5.14493),
+# when that exists (local, no network; full history, so the version is 7.5.14548),
 # otherwise from $BEAM_REPO_URL. A tree that is not exactly "pinned commit + this
 # patch series" is thrown away and cloned again.
 #

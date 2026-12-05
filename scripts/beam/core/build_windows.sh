@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Build wallet-api, beam-node and beam-wallet for Windows x64 from tag beam-7.5.14493
+# Build wallet-api, beam-node and beam-wallet for Windows x64 from tag beam-7.5.14548
 # with Campfire's patches (scripts/beam/core/patches). Runs in Git Bash on a
 # windows-2022 GitHub runner (Visual Studio 2022), from .github/workflows/beam-core.yml.
 #

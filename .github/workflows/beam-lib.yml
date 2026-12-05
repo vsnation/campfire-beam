@@ -3,7 +3,7 @@ name: BEAM core library
 # Builds libbeam_core — the BEAM core as one library inside the app (wallet-api
 # and the private node as threads of the app; no wallet-api or beam-node
 # programs) — for Linux x86_64, Linux arm64 and Windows x64 from tag
-# beam-7.5.14493 + scripts/beam/core/patches + scripts/beam/core/lib/patches,
+# beam-7.5.14548 + scripts/beam/core/patches + scripts/beam/core/lib/patches,
 # checks each file (exports, no home paths, links only system libraries) and
 # publishes them with their SHA-256 to a pre-release. The app pins those hashes
 # in a reviewed commit (lib/wallets/beam/host/beam_core_location.dart and
@@ -16,7 +16,7 @@ on:
       release_tag:
         description: 'Pre-release to publish the libraries to'
         required: true
-        default: 'beam-core-7.5.14493-cf3'
+        default: 'beam-core-7.5.14548-cf1'
 
 permissions:
   contents: read
@@ -52,7 +52,7 @@ jobs:
           if strings -a "$lib" | grep -E '/home/runner|/Users/'; then
             echo "the library names a build-machine path"; exit 1
           fi
-          strings -a "$lib" | grep -q 'beam-7.5.14493-campfire'
+          strings -a "$lib" | grep -q 'beam-7.5.14548-campfire'
 
       - name: Package
         run: |
@@ -104,8 +104,93 @@ jobs:
           name: lib-windows-x86_64
           path: dist/
 
+  # macOS arm64 and Android used to be built on a developer Mac and added to the
+  # pre-release by hand; built here too, so every library the app pins comes from CI.
+  macos:
+    runs-on: macos-14
+    timeout-minutes: 150
+    env:
+      JOBS: 3
+    steps:
+      - run: echo "BEAM_CORE_BUILD_ROOT=$RUNNER_TEMP/core" >> "$GITHUB_ENV"
+
+      - uses: actions/checkout@v6
+
+      # build_macos.sh builds the pinned static Boost and OpenSSL the library links (and the three binaries).
+      - name: Dependencies (pinned sources)
+        run: scripts/beam/core/build_macos.sh
+
+      - name: Build the library (verify_lib.sh --static runs inside)
+        run: scripts/beam/core/lib/build_lib_macos.sh
+
+      - name: Check the library
+        run: |
+          lib="$BEAM_CORE_BUILD_ROOT/out/lib-macos-arm64/libbeam_core.dylib"
+          file "$lib"
+          otool -L "$lib"
+          exported=$(nm -gU "$lib" | awk '{print $3}' | sed 's/^_//' | sort)
+          echo "$exported"
+          diff <(echo "$exported") <(sort scripts/beam/core/lib/src/exports.txt)
+          if strings -a "$lib" | grep -E '/Users/runner|/private/var/folders'; then
+            echo "the library names a build-machine path"; exit 1
+          fi
+          strings -a "$lib" | grep -q 'beam-7.5.14548-campfire'
+
+      - name: Package
+        run: |
+          mkdir dist
+          cp "$BEAM_CORE_BUILD_ROOT/out/lib-macos-arm64/libbeam_core.dylib" dist/macos-arm64-libbeam_core.dylib
+          (cd dist && shasum -a 256 * | tee ../SHA256SUMS-lib-macos-arm64.txt)
+          mv SHA256SUMS-lib-macos-arm64.txt dist/
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: lib-macos-arm64
+          path: dist/
+
+  android:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    env:
+      JOBS: 4
+    steps:
+      - run: |
+          echo "BEAM_CORE_BUILD_ROOT=$RUNNER_TEMP/core" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$ANDROID_HOME" >> "$GITHUB_ENV"
+
+      - uses: actions/checkout@v6
+
+      - name: NDK r27c and the SDK's CMake 3.22.1 (scripts/beam/core/android/env.sh pins both)
+        run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;27.2.12479018" "cmake;3.22.1" > /dev/null
+
+      - name: Dependencies (pinned sources, per ABI)
+        run: scripts/beam/core/android/build_deps.sh
+
+      - name: Build the library (verify_lib.sh --static runs inside)
+        run: scripts/beam/core/lib/build_lib_android.sh
+
+      - name: Check and package
+        run: |
+          mkdir dist
+          for key in android-arm64 android-x86_64; do
+            lib="$BEAM_CORE_BUILD_ROOT/out/lib-$key/libbeam_core.so"
+            file "$lib"
+            if strings -a "$lib" | grep -E '/home/runner'; then
+              echo "$key names a build-machine path"; exit 1
+            fi
+            strings -a "$lib" | grep -q 'beam-7.5.14548-campfire'
+            cp "$lib" "dist/$key-libbeam_core.so"
+          done
+          (cd dist && sha256sum * | tee ../SHA256SUMS-lib-android.txt)
+          mv SHA256SUMS-lib-android.txt dist/
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: lib-android
+          path: dist/
+
   publish:
-    needs: [linux, windows]
+    needs: [linux, windows, macos, android]
     runs-on: ubuntu-24.04
     permissions:
       contents: write
@@ -129,7 +214,7 @@ jobs:
           rm SHA256SUMS-lib-*.txt
           sort -u -k2 -o SHA256SUMS.txt SHA256SUMS.txt
           sha256sum -c --ignore-missing SHA256SUMS.txt
-          notes="libbeam_core: Campfire's BEAM core as one library inside the app (tag beam-7.5.14493 + scripts/beam/core/patches + scripts/beam/core/lib/patches), built by run ${GITHUB_RUN_ID} (commit ${GITHUB_SHA}). Not an app: BEAM Campfire pins these SHA-256."
+          notes="libbeam_core: Campfire's BEAM core as one library inside the app (tag beam-7.5.14548 + scripts/beam/core/patches + scripts/beam/core/lib/patches), built by run ${GITHUB_RUN_ID} (commit ${GITHUB_SHA}). Not an app: BEAM Campfire pins these SHA-256."
           if gh release view "$TAG" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             gh release upload "$TAG" -R "$GITHUB_REPOSITORY" --clobber ./*
           else

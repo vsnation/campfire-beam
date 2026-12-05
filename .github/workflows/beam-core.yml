@@ -1,6 +1,6 @@
 name: BEAM core
 
-# Builds Campfire's BEAM core — tag beam-7.5.14493 plus scripts/beam/core/patches
+# Builds Campfire's BEAM core — tag beam-7.5.14548 plus scripts/beam/core/patches
 # (loopback-only listening, privileged-shader allowlist, a swap interrupted by a
 # restart never runs twice, ...) — for Linux x86_64, Linux arm64 and Windows x64,
 # verifies each build against a public mainnet node with a throwaway wallet, and
@@ -13,7 +13,7 @@ on:
       release_tag:
         description: 'Pre-release to publish the binaries to'
         required: true
-        default: 'beam-core-7.5.14493-cf1'
+        default: 'beam-core-7.5.14548-cf1'
 
 permissions:
   contents: read
@@ -97,8 +97,37 @@ jobs:
           name: core-windows-x86_64
           path: dist/
 
+  macos:
+    runs-on: macos-14
+    timeout-minutes: 150
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Build (Xcode clang, pinned sources)
+        env:
+          BEAM_CORE_BUILD_ROOT: ${{ runner.temp }}/core
+          JOBS: 3
+        run: scripts/beam/core/build_macos.sh
+
+      - name: Verify against a public node
+        run: scripts/beam/core/verify_binaries.sh "$RUNNER_TEMP/core/out/macos-arm64" 60
+
+      - name: Package
+        run: |
+          mkdir dist
+          for b in wallet-api beam-node beam-wallet; do
+            cp "$RUNNER_TEMP/core/out/macos-arm64/$b" "dist/macos-arm64-$b"
+          done
+          (cd dist && shasum -a 256 * | tee ../SHA256SUMS-macos-arm64.txt)
+          mv SHA256SUMS-macos-arm64.txt dist/
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: core-macos-arm64
+          path: dist/
+
   publish:
-    needs: [linux, windows]
+    needs: [linux, windows, macos]
     runs-on: ubuntu-24.04
     permissions:
       contents: write
@@ -117,11 +146,11 @@ jobs:
           cat SHA256SUMS-*.txt | sort -k2 > SHA256SUMS.txt
           rm SHA256SUMS-*.txt
           sha256sum -c SHA256SUMS.txt
-          notes="Campfire's BEAM core, tag beam-7.5.14493 + scripts/beam/core/patches, built and verified by run ${GITHUB_RUN_ID} (commit ${GITHUB_SHA}). Not an app: the Campfire builds pin these SHA-256."
+          notes="Campfire's BEAM core, tag beam-7.5.14548 + scripts/beam/core/patches, built and verified by run ${GITHUB_RUN_ID} (commit ${GITHUB_SHA}). Not an app: the Campfire builds pin these SHA-256."
           if gh release view "$TAG" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             gh release upload "$TAG" -R "$GITHUB_REPOSITORY" --clobber ./*
           else
             gh release create "$TAG" -R "$GITHUB_REPOSITORY" --prerelease \
-              --target "$GITHUB_SHA" --title "BEAM core 7.5.14493 for Campfire ($TAG)" \
+              --target "$GITHUB_SHA" --title "BEAM core 7.5.14548 for Campfire ($TAG)" \
               --notes "$notes" ./*
           fi

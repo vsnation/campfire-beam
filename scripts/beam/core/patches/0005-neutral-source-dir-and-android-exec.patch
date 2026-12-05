@@ -15,7 +15,7 @@ platforms), and build the wallet-api executable on Android.
    past the end of the shorter __FILE__ strings. -DBEAM_RECORDED_SOURCE_DIR sets it.
 
 Both default to stock behaviour when the options are not given (the Linux build
-needs neither). Part of the core series 0001-0005 for tag beam-7.5.14493, patch -p1.
+needs neither). Part of the core series 0001-0005 for tag beam-7.5.14548, patch -p1.
 
 --- a/CMakeLists.txt
 +++ b/CMakeLists.txt

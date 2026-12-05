@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Build BEAM's wallet-api as an in-process static library for iOS (device arm64 and
-# simulator arm64), from tag beam-7.5.14493 with Campfire's core patch series
+# simulator arm64), from tag beam-7.5.14548 with Campfire's core patch series
 # (../patches) plus the iOS patch (./patches/0101), and package both slices as an
 # XCFramework.
 #

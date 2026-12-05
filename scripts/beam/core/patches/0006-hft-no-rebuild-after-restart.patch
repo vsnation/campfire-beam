@@ -50,7 +50,7 @@ rebuilds (someone else traded first, no restart) are unchanged.
 Regression test: scripts/beam/core/tests/hft_resume_test.cpp, run by
 scripts/beam/core/test_hft_resume.sh (fails on the stock file, passes with this patch).
 
-Applies after 0005-neutral-source-dir-and-android-exec.patch, to tag beam-7.5.14493,
+Applies after 0005-neutral-source-dir-and-android-exec.patch, to tag beam-7.5.14548,
 with patch -p1. Touches only wallet/core/contract_transaction.cpp.
 
 --- a/wallet/core/contract_transaction.cpp

@@ -32,7 +32,7 @@ void beam_wallet_api_stop(void);
 // 1 while beam_wallet_api_run() is executing, else 0.
 int beam_wallet_api_is_running(void);
 
-// "7.5.14493 (beam-7.5.14493-campfire)": version and branch label of the core.
+// "7.5.14548 (beam-7.5.14548-campfire)": version and branch label of the core.
 const char* beam_wallet_api_version(void);
 
 // The consensus rules this build follows, exactly as wallet-api logs them after
