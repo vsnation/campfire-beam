@@ -7,7 +7,8 @@ import * as P from '../../src/lib/chat_proto.js';
 const CID = 'ab'.repeat(32);
 const ME = `${'11'.repeat(32)}00`;
 const BOB = `${'22'.repeat(32)}01`;
-const SIG = 'cd'.repeat(65);
+// The engine's layout: X (32 bytes), Y flag 00/01, scalar below the group order.
+const SIG = `${'cd'.repeat(32)}01${'5e'.repeat(32)}`;
 const NOW = 1764950000000;
 
 function msg(over = {}) {
@@ -49,6 +50,11 @@ test('a received message: only well-formed, to me, in time, not seen', () => {
   const { sig, ...noSig } = msg();
   assert.equal(why(noSig), 'shape');
   assert.equal(why(msg({ sig: sig.slice(2) })), 'shape');
+  // the engine throws on these instead of answering false: refused here
+  assert.equal(why(msg({ sig: `${'cd'.repeat(32)}02${'5e'.repeat(32)}` })), 'shape', 'Y flag above 1');
+  assert.equal(why(msg({ sig: `${'cd'.repeat(32)}01${'ff'.repeat(32)}` })), 'shape', 'scalar above the group order');
+  assert.equal(why(msg({ sig: `${'cd'.repeat(32)}01fffffffffffffffffffffffffffffffebaaedce6af48a03bbfd25e8cd0364141` })), 'shape', 'scalar equal to the order');
+  assert.equal(why(msg({ sig: `${'cd'.repeat(32)}01fffffffffffffffffffffffffffffffebaaedce6af48a03bbfd25e8cd0364140` })), undefined, 'one below the order is fine');
   assert.equal(why(msg({ from: 'x' })), 'shape');
   assert.equal(why(msg({ id: 'EF'.repeat(16) })), 'shape');
   assert.equal(why(msg({ k: 'pay' })), 'kind');

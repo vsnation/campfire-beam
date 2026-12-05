@@ -115,10 +115,12 @@ function mapKv() {
   return { m, get: async (k) => structuredClone(m.get(k)), set: async (k, v) => void m.set(k, structuredClone(v)) };
 }
 
-// Signatures in this fake are SHA-256(secret || text) twice over 65 bytes: only the key's holder makes them.
+// Signatures in this fake are made from SHA-256(secret || text): only the key's holder makes them. They have
+// the engine's layout: X (32 bytes), Y flag 00/01, scalar (32 bytes, below the group order).
 const fakeSig = (secret, text) => {
   const a = createHash('sha256').update(`${secret}|${text}`).digest('hex');
-  return (a + createHash('sha256').update(a).digest('hex') + a).slice(0, 130);
+  const b = createHash('sha256').update(a).digest('hex');
+  return `${a}0${parseInt(b[0], 16) & 1}0${b.slice(1)}`;
 };
 
 function network() {
@@ -127,7 +129,7 @@ function network() {
   return { profiles, inboxes };
 }
 
-function wallet(net, { name, pk, secret, now }) {
+function wallet(net, { name, pk, secret, now, hook = null, transact = null }) {
   const kv = mapKv();
   const vault = new ChatVault({ kv, walletId: secret.slice(0, 16), dbPass: secret.repeat(2).slice(0, 64) });
   const addr = `0000000000000${pk.slice(0, 3)}${pk.slice(0, 64)}`.slice(-80).replace(/^0+/, '');
@@ -140,6 +142,7 @@ function wallet(net, { name, pk, secret, now }) {
     view: async (a) => {
       const p = Object.fromEntries(a.split(',').map((kv2) => kv2.split('=')));
       if (p.action === 'me') return { pk, key_material: KM, ...(net.profiles.get(pk) ? { profile: net.profiles.get(pk) } : {}) };
+      if (p.action === 'whois_pk') net.whoisReads = (net.whoisReads || 0) + 1;
       if (p.action === 'whois_pk') return net.profiles.get(p.pk) ? { found: 1, profile: net.profiles.get(p.pk) } : { found: 0 };
       if (p.action === 'view_names') {
         net.namesReads = (net.namesReads || 0) + 1;
@@ -151,15 +154,19 @@ function wallet(net, { name, pk, secret, now }) {
       }
       throw new Error(`view ${a}`);
     },
-    transact: async () => {
+    transact: transact || (async () => {
       throw new Error('no transactions here');
-    },
+    }),
     call: async (method, params) => {
+      const hooked = hook ? hook(method, params, own) : undefined;
+      if (hooked !== undefined) return hooked;
       if (method === 'sign_message') {
         assert.equal(params.key_material, KM);
         return { signature: fakeSig(secret, params.message) };
       }
       if (method === 'verify_signature') {
+        if (params.signature.startsWith('cc'.repeat(32))) throw Object.assign(new Error('Internal JSON-RPC error.'), { rpc: { code: -32603 } });
+        if (!P.sigDecodable(params.signature)) throw Object.assign(new Error('invalid scalar'), { rpc: { code: -32603 } });
         const holder = [...net.secrets].find(([k]) => k === params.public_key);
         return Boolean(holder) && fakeSig(holder[1], params.message) === params.signature;
       }
@@ -171,7 +178,18 @@ function wallet(net, { name, pk, secret, now }) {
         net.inboxes.set(params.receiver, rows);
         return { bytes: 1 };
       }
-      if (method === 'read_messages') return (net.inboxes.get(C.addr80(addr)) || []).filter((r) => r.id > params.after).slice(0, params.count);
+      if (method === 'read_messages') {
+        const rows = net.inboxes.get(C.addr80(addr)) || [];
+        if (params.newest) {
+          const live = rows.filter((r) => !r.deleted);
+          return live.length ? [{ id: Math.max(...live.map((r) => r.id)), message: null }] : [];
+        }
+        if (params.delete_upto) {
+          assert.ok(params.delete_upto <= params.after, 'never deletes past the reader');
+          for (let i = rows.length - 1; i >= 0; i--) if (rows[i].id <= params.delete_upto) rows[i].deleted = true;
+        }
+        return rows.filter((r) => !r.deleted && r.id > params.after).slice(0, params.count);
+      }
       throw new Error(method);
     },
   };
@@ -179,7 +197,7 @@ function wallet(net, { name, pk, secret, now }) {
   net.secrets.set(pk, secret);
   net.profiles.set(pk, { name, pk, addr, height: 1, display: '' });
   void nextId;
-  return { chat: C.createChat(deps), kv, vault, sent, addr };
+  return { chat: C.createChat(deps), deps, kv, vault, sent, addr };
 }
 
 test('a message goes out signed, arrives, is shown once, and is marked delivered', async () => {
@@ -250,6 +268,92 @@ test('delivery notes share one budget across reads: at most 20 every 5 s, howeve
   assert.equal(acksTo() - before, 21, 'the next window has notes again');
 });
 
+test("rows already read are deleted from the wallet's table by the next read, and nothing unread is", async () => {
+  const net = network();
+  const now = () => 1764950000000;
+  const A = `${'a1'.repeat(32)}00`;
+  const B = `${'b2'.repeat(32)}01`;
+  const alice = wallet(net, { name: 'alice', pk: A, secret: 'aa'.repeat(32), now });
+  const bob = wallet(net, { name: 'bob', pk: B, secret: 'bb'.repeat(32), now });
+  await alice.chat.send(B, 'one');
+  await alice.chat.send(B, 'two');
+  await bob.chat.receive();
+  await alice.chat.send(B, 'three');
+  await bob.chat.receive();
+  const rows = net.inboxes.get(C.addr80(bob.addr));
+  assert.deepEqual(rows.map((r) => Boolean(r.deleted)), [true, true, false], 'the two read before are gone; the newest stays until the next read');
+  assert.deepEqual((await bob.chat.messages(A)).map((m) => m.body), ['one', 'two', 'three']);
+});
+
+test('a new session reads from the start once: a wallet file saved behind the stored position loses nothing', async () => {
+  const net = network();
+  const now = () => 1764950000000;
+  const A = `${'a1'.repeat(32)}00`;
+  const B = `${'b2'.repeat(32)}01`;
+  const alice = wallet(net, { name: 'alice', pk: A, secret: 'aa'.repeat(32), now });
+  const bob = wallet(net, { name: 'bob', pk: B, secret: 'bb'.repeat(32), now });
+  await alice.chat.send(B, 'before');
+  await bob.chat.receive();
+  // the wallet file came back from an older save: its ids restart below the position the vault stored
+  await bob.vault.change((tx) => {
+    tx.index.lastId = 100;
+  }, now());
+  await alice.chat.send(B, 'after the crash');
+  const again = C.createChat(bob.deps); // the next session
+  let r;
+  let n = 0;
+  do {
+    r = await again.receive();
+    n++;
+  } while (r.more && n < 5);
+  assert.deepEqual((await again.messages(A)).map((m) => m.body), ['before', 'after the crash'], 'shown once each');
+});
+
+test('reads run one at a time, and a first read that fails is done again from the start before anything is deleted', async () => {
+  const net = network();
+  const now = () => 1764950000000;
+  const A = `${'a1'.repeat(32)}00`;
+  const B = `${'b2'.repeat(32)}01`;
+  const alice = wallet(net, { name: 'alice', pk: A, secret: 'aa'.repeat(32), now });
+  const calls = [];
+  let failNext = true;
+  let inFlight = 0;
+  let overlapped = false;
+  const bob = wallet(net, {
+    name: 'bob', pk: B, secret: 'bb'.repeat(32), now,
+    hook: (method, params) => {
+      if (method !== 'read_messages' || params.newest) return undefined;
+      calls.push({ ...params });
+      if (failNext) {
+        failNext = false;
+        throw new Error('timeout'); // the first read never answered
+      }
+      return undefined;
+    },
+  });
+  await alice.chat.send(B, 'one');
+  await assert.rejects(() => bob.chat.receive());
+  // the next read is still a first read: from the start, nothing deleted
+  const wrap = bob.deps.call;
+  bob.deps.call = async (method, params) => {
+    if (method === 'read_messages') {
+      inFlight++;
+      if (inFlight > 1) overlapped = true;
+      try {
+        await new Promise((r) => setTimeout(r, 5));
+        return await wrap(method, params);
+      } finally {
+        inFlight--;
+      }
+    }
+    return wrap(method, params);
+  };
+  await Promise.all([bob.chat.receive(), bob.chat.receive(), bob.chat.receive()]);
+  assert.equal(overlapped, false, 'never two reads at once');
+  assert.deepEqual(calls.slice(0, 2).map((c) => [c.after, c.delete_upto]), [[0, undefined], [0, undefined]]);
+  assert.deepEqual((await bob.chat.messages(A)).map((m) => m.body), ['one']);
+});
+
 test('a blocked sender is dropped unread and gets no delivery note; unblocking lets later messages in', async () => {
   const net = network();
   let clock = 1764950000000;
@@ -271,7 +375,7 @@ test('a blocked sender is dropped unread and gets no delivery note; unblocking l
   assert.deepEqual((await bob.chat.messages(A)).map((m) => m.body), ['sorry']);
 });
 
-test('messages from keys without a name cost one names read per poll, not one per message', async () => {
+test('messages from keys without a name: the names list is read at most once per 20 s, then all of them are passed', async () => {
   const net = network();
   let clock = 1764950000000;
   const now = () => clock;
@@ -288,11 +392,54 @@ test('messages from keys without a name cost one names read per poll, not one pe
   }
   const before = net.namesReads || 0;
   clock += 1000;
-  const got = await bob.chat.receive();
+  let got = await bob.chat.receive();
+  assert.equal(got.added.length, 0);
+  assert.equal(got.more, false, 'the list was just read: wait for it to be 20 s old');
+  clock += 21000;
+  got = await bob.chat.receive();
   assert.equal(got.added.length, 0);
   assert.ok((net.namesReads || 0) - before <= 2, `names read ${(net.namesReads || 0) - before} times`);
   // and the position moved past all of them
   assert.equal((await bob.chat.receive()).read, 0);
+});
+
+test('a flood from many made-up keys: one list read per 20 s, none of it shown, a new contact found', async () => {
+  const net = network();
+  let clock = 1764950000000;
+  const now = () => clock;
+  const B = `${'b2'.repeat(32)}01`;
+  const bob = wallet(net, { name: 'bob', pk: B, secret: 'bb'.repeat(32), now });
+  const k = C.addr80(bob.addr);
+  net.inboxes.set(k, []);
+  for (let i = 0; i < 450; i++) {
+    const from = `${createHash('sha256').update(`fake${i}`).digest('hex')}00`;
+    const d = P.draft({ cid: C.CHAT_CID, from, to: B, body: 'spam', ts: clock });
+    net.inboxes.get(k).push({ id: net.inboxes.get(k).length + 1, timestamp: 1, sender: 'ff', message: P.wire(d, 'aa'.repeat(32) + '00' + '11'.repeat(32)) });
+  }
+  await bob.chat.receive(); // reads the names list; the flood waits for it to be 20 s old
+  // carol gets a name after bob's list was read, then writes
+  const C1 = `${'c3'.repeat(32)}00`;
+  const carol = wallet(net, { name: 'carol', pk: C1, secret: 'cc'.repeat(32), now });
+  await carol.chat.send(B, 'hello from carol');
+  const names0 = net.namesReads || 0;
+  const whois0 = net.whoisReads || 0; // carol's own send looked bob up
+  let r;
+  let reads = 0;
+  do {
+    r = await bob.chat.receive();
+    reads++;
+  } while (r.more && reads < 20);
+  assert.equal((net.namesReads || 0) - names0, 0, 'no list read while it is younger than 20 s');
+  clock += 21000;
+  reads = 0;
+  do {
+    r = await bob.chat.receive();
+    reads++;
+  } while (r.more && reads < 20);
+  assert.ok((net.namesReads || 0) - names0 <= 3, `list read ${(net.namesReads || 0) - names0} times for 451 rows`);
+  assert.equal((net.whoisReads || 0) - whois0, 0, 'bob makes no one-key lookups at all');
+  assert.deepEqual((await bob.chat.messages(C1)).map((m) => m.body), ['hello from carol']);
+  assert.equal((await bob.chat.conversations()).length, 1, 'none of the flood is shown');
 });
 
 test('history keeps the order messages arrived in, whatever time a sender wrote on them', async () => {
@@ -369,6 +516,101 @@ test('a long run of rows the engine could not read ({id, message: null}) does no
   } while (r.more && polls < 10);
   assert.ok(polls >= 2 && polls < 10, `polls ${polls}`);
   assert.deepEqual((await bob.chat.messages(A)).map((m) => m.body), ['still here']);
+});
+
+test('a crafted signature cannot stall the inbox: refused before the engine, and any engine refusal is a failed check', async () => {
+  const net = network();
+  let clock = 1764950000000;
+  const now = () => clock;
+  const A = `${'a1'.repeat(32)}00`;
+  const B = `${'b2'.repeat(32)}01`;
+  const alice = wallet(net, { name: 'alice', pk: A, secret: 'aa'.repeat(32), now });
+  const bob = wallet(net, { name: 'bob', pk: B, secret: 'bb'.repeat(32), now });
+  const k = C.addr80(bob.addr);
+  net.inboxes.set(k, []);
+  const push = (message) => net.inboxes.get(k).push({ id: net.inboxes.get(k).length + 1, timestamp: 1, sender: 'ff', message });
+  const d = (o = {}) => P.draft({ cid: C.CHAT_CID, from: A, to: B, body: 'x', ts: clock, ...o });
+  // 1. scalar ff..ff (above the group order): the real engine throws "invalid scalar" on it
+  const bad = { ...P.wire(d(), 'aa'.repeat(32) + '01' + 'ff'.repeat(32)) };
+  assert.equal(P.sigDecodable(bad.sig), false);
+  assert.equal(P.sigDecodable('aa'.repeat(32) + '02' + '11'.repeat(32)), false, 'Y flag only 00 or 01');
+  assert.equal(P.sigDecodable('aa'.repeat(32) + '00' + '11'.repeat(32)), true);
+  push(bad);
+  // 2. a decodable signature the engine still answers with an error for (the fake engine: any 'cc..' nonce)
+  const refused = P.wire(d({ body: 'y' }), 'cc'.repeat(32) + '00' + '22'.repeat(32));
+  push(refused);
+  await alice.chat.send(B, 'still gets through');
+  let r;
+  let polls = 0;
+  do {
+    r = await bob.chat.receive();
+    polls++;
+  } while (r.more && polls < 10);
+  assert.deepEqual((await bob.chat.messages(A)).map((m) => m.body), ['still gets through']);
+});
+
+test('a check that could not run (no engine answer) reads the row again; an engine error answer passes it', async () => {
+  const net = network();
+  const now = () => 1764950000000;
+  const A = `${'a1'.repeat(32)}00`;
+  const B = `${'b2'.repeat(32)}01`;
+  const alice = wallet(net, { name: 'alice', pk: A, secret: 'aa'.repeat(32), now });
+  let mode = 'down';
+  const bob = wallet(net, {
+    name: 'bob', pk: B, secret: 'bb'.repeat(32), now,
+    hook: (method) => {
+      if (method !== 'verify_signature') return undefined;
+      if (mode === 'down') throw new Error('timeout'); // nothing came back: no e.rpc
+      if (mode === 'refuse') throw Object.assign(new Error('Internal JSON-RPC error.'), { rpc: { code: -32603 } });
+      return undefined;
+    },
+  });
+  await alice.chat.send(B, 'one');
+  let r = await bob.chat.receive();
+  assert.equal(r.added.length, 0);
+  assert.equal(r.more, false, 'stopped, to try again later');
+  mode = 'ok';
+  r = await bob.chat.receive();
+  assert.equal(r.added.length, 1, 'the same row, read again once the engine answers');
+  await alice.chat.send(B, 'two');
+  mode = 'refuse';
+  r = await bob.chat.receive();
+  assert.equal(r.added.length, 0);
+  mode = 'ok';
+  await alice.chat.send(B, 'three');
+  await bob.chat.receive();
+  assert.deepEqual((await bob.chat.messages(A)).map((m) => m.body), ['one', 'three'], 'the refused row was passed for good');
+});
+
+test('moving messages here: a taken address is said plainly, and every attempt uses a new address', async () => {
+  const net = network();
+  const now = () => 1764950000000;
+  const B = `${'b2'.repeat(32)}01`;
+  const made = [];
+  const used = [];
+  const bob = wallet(net, {
+    name: 'bob', pk: B, secret: 'bb'.repeat(32), now,
+    hook: (method, params, own) => {
+      if (method === 'create_address') {
+        const a = createHash('sha256').update(`addr${made.length}`).digest('hex') + 'ab'.repeat(8);
+        made.push(a);
+        own.add(C.addr80(a));
+        return a;
+      }
+      return undefined;
+    },
+    transact: async (a) => {
+      used.push(/addr=([0-9a-f]+)/.exec(a)[1]);
+      const { ContractError } = await import('../../src/lib/contracts.js');
+      throw new ContractError('shader', 'address already used by a name');
+    },
+  });
+  net.profiles.get(B).addr = 'ee'.repeat(40); // its name points at an address this device does not have
+  await assert.rejects(() => bob.chat.moveHere(), (e) => e.code === 'addrUsed');
+  await assert.rejects(() => bob.chat.moveHere(), (e) => e.code === 'addrUsed');
+  assert.equal(made.length, 2);
+  assert.equal(used.length, 2);
+  assert.notEqual(used[0], used[1], 'the second attempt does not reuse the address the first one showed');
 });
 
 test('nothing is stored readable, and a record moved to another place does not open', async () => {

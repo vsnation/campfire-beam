@@ -1,0 +1,148 @@
+Campfire wasm patch 0118: read messages can be deleted, the newest id can be asked, and tx_send's "from" is
+scoped to the calling app.
+
+Found by the second pre-release audit of the Beam PWA messenger:
+- Anyone who knows an address can store up to 32 KB per SBBS message, and nothing ever removed a row, so
+  the message table and the wallet file grew without limit; a deleted chat's messages also stayed in an
+  exported wallet file. read_messages with "after" now takes "delete_upto" (not above "after"): the rows
+  the caller has read are deleted first, with secure_delete on, so their bytes do not stay in free pages.
+  IM ids are AUTOINCREMENT, so a deleted id is never reused and a reader's position stays valid.
+- read_messages {"newest": true} answers only the newest row's id ([{id, message: null}], [] when empty).
+  The messenger decides that a sender missing from a names list read after a row was stored never held a
+  name; knowing how far the table goes lets one list read cover every row stored so far, so a flood of
+  rows from made-up keys cannot hold real messages back for long.
+- tx_send looked "from" up among all of the wallet's addresses and answered differently for "not found",
+  "not own" and success, so a dApp with one approved payment could learn whether the wallet owns a given
+  address, such as the messages address published next to an @name. For an app, an address it did not make
+  now reads as not found (as 0117 does for validate_address).
+
+--- a/wallet/api/v6_0/v6_api_handle.cpp
++++ b/wallet/api/v6_0/v6_api_handle.cpp
+@@ -298,6 +298,11 @@
+             if (data.tokenFrom)
+             {
+                 auto addr = walletDB->getAddressByToken(*data.tokenFrom);
++                // Campfire wasm patch 0118: an app may send only from addresses it made. Any other address
++                // (another dApp's, the wallet's messages address, public in a contract next to an @name) reads
++                // as not found, so the answer cannot tell an app which addresses belong to this wallet.
++                if (addr && isApp() && addr->m_category != getAppId())
++                    addr.reset();
+ 
+                 if (!addr.is_initialized())
+                     throw jsonrpc_exception(ApiError::InvalidAddress, "Unable to find sender address (from).");
+--- a/wallet/api/v7_4/v7_4_api_defs.h
++++ b/wallet/api/v7_4/v7_4_api_defs.h
+@@ -44,6 +44,11 @@
+         bool hasAfter = false;
+         uint32_t after = 0;
+         uint32_t count = 200;
++        // Campfire patch 0118: with "after", rows with an id up to this are deleted first (the caller has
++        // read them); 0 deletes nothing. Must not be above "after".
++        uint32_t deleteUpTo = 0;
++        // "newest": true answers only the newest row's id, as [{id, message: null}] ([] when there is none).
++        bool newest = false;
+         struct Response
+         {
+             std::vector<InstantMessage> messages;
+--- a/wallet/api/v7_4/v7_4_api_parse.cpp
++++ b/wallet/api/v7_4/v7_4_api_parse.cpp
+@@ -75,6 +75,16 @@
+             throw jsonrpc_exception(ApiError::InvalidParamsJsonRpc, "count must be 1..1000");
+         message.count = *count;
+     }
++    if (auto newest = getOptionalParam<bool>(params, "newest"))
++    {
++        message.newest = *newest;
++    }
++    if (auto upTo = getOptionalParam<uint32_t>(params, "delete_upto"))
++    {
++        if (!message.hasAfter || *upTo > message.after)
++            throw jsonrpc_exception(ApiError::InvalidParamsJsonRpc, "delete_upto needs after, and must not be above it");
++        message.deleteUpTo = *upTo;
++    }
+     return std::make_pair(std::move(message), MethodInfo());
+ }
+ 
+--- a/wallet/api/v7_4/v7_4_api_handle.cpp
++++ b/wallet/api/v7_4/v7_4_api_handle.cpp
+@@ -24,8 +24,24 @@
+ 
+     void V74Api::onHandleReadSbbsMessages(const JsonRpcId& id, ReadSbbsMessages&& req)
+     {
++        if (req.newest)
++        {
++            // Campfire patch 0118: how far the table goes, without reading it: a reader that must decide
++            // what arrived before a given moment covers everything stored so far in one step.
++            ReadSbbsMessages::Response res;
++            res.keepUnreadable = true;
++            if (uint32_t newestId = getWalletDB()->newestIMId())
++            {
++                res.messages.emplace_back();
++                res.messages.back().m_id = newestId;
++            }
++            doResponse(id, res);
++            return;
++        }
+         if (req.hasAfter)
+         {
++            if (req.deleteUpTo)
++                getWalletDB()->deleteIMsUpTo(req.deleteUpTo);
+             ReadSbbsMessages::Response res{ getWalletDB()->readIMsAfter(req.after, req.count)};
+             res.keepUnreadable = true;
+             doResponse(id, res);
+--- a/wallet/core/wallet_db.h
++++ b/wallet/core/wallet_db.h
+@@ -640,6 +640,10 @@
+         virtual std::vector<InstantMessage> readIMs(bool all = false) = 0;
+         // rows with an id above `id`, oldest first, at most nMax; the read pointer is left alone
+         virtual std::vector<InstantMessage> readIMsAfter(uint32_t id, uint32_t nMax) = 0;
++        // deletes the rows with an id up to `id` (ids are AUTOINCREMENT, never reused)
++        virtual void deleteIMsUpTo(uint32_t id) = 0;
++        // the id of the newest row, 0 when there is none
++        virtual uint32_t newestIMId() = 0;
+         virtual std::vector<InstantMessage> readIMs(const WalletID& counterpart) = 0;
+         virtual std::vector<std::pair<WalletID, bool>> getChats() = 0;
+         virtual void markIMsasRead(const std::vector<std::pair<Timestamp, WalletID>>& ims) = 0;
+@@ -821,6 +825,8 @@
+         void storeIM(Timestamp time, const WalletID& counterpart, const WalletID& mySbbs, const std::string& message, bool isIncome, bool isRead) override;
+         std::vector<InstantMessage> readIMs(bool all = false) override;
+         std::vector<InstantMessage> readIMsAfter(uint32_t id, uint32_t nMax) override;
++        void deleteIMsUpTo(uint32_t id) override;
++        uint32_t newestIMId() override;
+         std::vector<InstantMessage> readIMs(const WalletID& counterpart) override;
+         std::vector<std::pair<WalletID, bool>> getChats() override;
+         void markIMsasRead(const std::vector<std::pair<Timestamp, WalletID>>& ims) override;
+--- a/wallet/core/wallet_db.cpp
++++ b/wallet/core/wallet_db.cpp
+@@ -5435,6 +5435,31 @@
+         return messages;
+     }
+ 
++    // Campfire patch 0118: anyone who knows an address can add rows here, and nothing removed them: the table,
++    // and the wallet file with it, grew without limit, and a deleted chat stayed readable in an exported
++    // wallet file. IM ids are AUTOINCREMENT (SQLITE_SEQUENCE), so a deleted id is never handed out again.
++    void WalletDB::deleteIMsUpTo(uint32_t id)
++    {
++        // secure_delete: the freed pages are overwritten, so a deleted message does not stay readable in the
++        // file (or in an exported copy of it) until the page happens to be reused.
++        {
++            sqlite::Statement pragma(this, "PRAGMA secure_delete = ON;");
++            pragma.step();
++        }
++        sqlite::Statement stm(this, "DELETE FROM " IM_NAME " WHERE ID <= ?1;");
++        stm.bind(1, id);
++        stm.step();
++    }
++
++    uint32_t WalletDB::newestIMId()
++    {
++        sqlite::Statement stm(this, "SELECT MAX(ID) FROM " IM_NAME ";");
++        uint32_t id = 0;
++        if (stm.step())
++            stm.get(0, id);
++        return id;
++    }
++
+     std::vector<InstantMessage> WalletDB::readIMs(const WalletID& counterpart)
+     {
+         std::vector<InstantMessage> messages;
