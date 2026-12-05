@@ -254,6 +254,7 @@
     "where": [
       "lib/airdrop.js",
       "lib/bans.js",
+      "lib/chat.js",
       "lib/dex_liquidity.js",
       "lib/fuddle.js"
     ]
@@ -262,6 +263,7 @@
     "where": [
       "lib/airdrop.js",
       "lib/bans.js",
+      "lib/chat.js",
       "lib/dex_liquidity.js",
       "lib/fuddle.js"
     ]
@@ -2209,6 +2211,119 @@
       "one": "This is not something you did, and nothing was sent. Try again in {n} minute.",
       "other": "This is not something you did, and nothing was sent. Try again in {n} minutes."
     }
+  },
+  "Messages built a different transaction than this screen shows, so it was not sent. Try again; if it keeps happening, report it.": {
+    "where": [
+      "lib/chat.js"
+    ]
+  },
+  "That is not a messages address.": {
+    "where": [
+      "lib/chat.js"
+    ]
+  },
+  "The messages contract answered something unreadable.": {
+    "where": [
+      "lib/chat.js"
+    ]
+  },
+  "The price moved while this was being prepared. Nothing was sent. Look at the new price.": {
+    "where": [
+      "lib/chat.js"
+    ]
+  },
+  "Another messages transaction is in progress. Finish or cancel it first.": {
+    "where": [
+      "lib/chat.js"
+    ]
+  },
+  "The wallet could not make an address for messages.": {
+    "where": [
+      "lib/chat.js"
+    ]
+  },
+  "The wallet could not sign this message.": {
+    "where": [
+      "lib/chat.js"
+    ]
+  },
+  "A name is 3 to 32 letters a-z, digits and _, starting with a letter.": {
+    "where": [
+      "lib/chat.js"
+    ]
+  },
+  "That display name cannot be used.": {
+    "where": [
+      "lib/chat.js"
+    ]
+  },
+  "This wallet already has the name @{name}.": {
+    "where": [
+      "lib/chat.js"
+    ],
+    "placeholders": [
+      "name"
+    ]
+  },
+  "This wallet has no name yet.": {
+    "where": [
+      "lib/chat.js"
+    ]
+  },
+  "Choose your @name first: messages are signed with it.": {
+    "where": [
+      "lib/chat.js"
+    ]
+  },
+  "That is you.": {
+    "where": [
+      "lib/chat.js"
+    ]
+  },
+  "This message is too long.": {
+    "where": [
+      "lib/chat.js"
+    ]
+  },
+  "This person no longer has a name, so messages cannot reach them.": {
+    "where": [
+      "lib/chat.js"
+    ]
+  },
+  "This message was not sent. Try again.": {
+    "where": [
+      "lib/chat.js"
+    ]
+  },
+  "The wallet answered something unreadable.": {
+    "where": [
+      "lib/chat.js"
+    ]
+  },
+  "This name is taken.": {
+    "where": [
+      "lib/chat.js"
+    ]
+  },
+  "This name looks too much like one that exists.": {
+    "where": [
+      "lib/chat.js"
+    ]
+  },
+  "This wallet already has a name.": {
+    "where": [
+      "lib/chat.js"
+    ]
+  },
+  "This address already belongs to a name.": {
+    "where": [
+      "lib/chat.js"
+    ]
+  },
+  "The messages contract refused this.": {
+    "where": [
+      "lib/chat.js"
+    ]
   },
   "Private": {
     "where": [
