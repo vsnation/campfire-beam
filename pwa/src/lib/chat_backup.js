@@ -25,7 +25,7 @@
 // "this wallet has written here" for delivery notes (lib/chat.js).
 //
 // i18n-ignore-file: errors carry codes; the screens word them
-import { sealWithPassword, openWithPassword, EnvelopeError } from './envelope.js';
+import { sealWithPassword, openWithPassword, EnvelopeError, PBKDF2_MIN_ITERATIONS } from './envelope.js';
 import { cleanMsg, MESSAGES_MAX, CONVERSATIONS_MAX } from './chat_vault.js';
 import { isKey, BODY_MAX_CHARS, MAX_SKEW_MS } from './chat_proto.js';
 
@@ -39,12 +39,13 @@ const LABEL = 'beam-pwa-chats';
 // 500 chats of 1,000 messages of up to 4,000 characters is about 2 GB; no real history comes near it, and a
 // file this big would hang the page. Refused before anything is read.
 export const CHATS_FILE_MAX_BYTES = 64 * 1024 * 1024;
+const PAD_TO = 64 * 1024;
 const NAME_RE = /^[a-z][a-z0-9_]{2,31}$/;
 
 export class ChatBackupError extends Error {
   constructor(code, detail = '') {
     super(detail || code);
-    this.code = code; // tooBig | notChats | newer | wrongPassword | damaged | empty
+    this.code = code; // tooBig | tooMuch | notChats | newer | wrongPassword | damaged | empty
   }
 }
 
@@ -65,8 +66,14 @@ export async function exportChats(vault) {
 
 /** The file's text: the chats sealed under `password`. */
 export async function sealChats(data, password) {
-  const envelope = await sealWithPassword(JSON.stringify(data), password, LABEL);
-  return JSON.stringify({ format: CHATS_FILE_FORMAT, v: CHATS_FILE_VERSION, envelope });
+  // Padded to the next 64 KB, so the file's size does not tell how much was said (only roughly).
+  const plain = JSON.stringify(data);
+  const padded = JSON.stringify({ ...data, pad: ' '.repeat(PAD_TO - (plain.length % PAD_TO)) });
+  const envelope = await sealWithPassword(padded, password, LABEL);
+  const text = JSON.stringify({ format: CHATS_FILE_FORMAT, v: CHATS_FILE_VERSION, envelope });
+  // A file the other device would refuse is not made at all.
+  if (text.length > CHATS_FILE_MAX_BYTES) throw new ChatBackupError('tooMuch');
+  return text;
 }
 
 /** Is this a chats file at all (before any password is asked)? Returns the parsed outer object. */
@@ -81,6 +88,9 @@ export function readChatsFile(text, size = text.length) {
   if (!outer || typeof outer !== 'object' || outer.format !== CHATS_FILE_FORMAT) throw new ChatBackupError('notChats');
   if (outer.v !== CHATS_FILE_VERSION) throw new ChatBackupError(Number.isSafeInteger(outer.v) && outer.v > CHATS_FILE_VERSION ? 'newer' : 'notChats');
   if (!outer.envelope || typeof outer.envelope !== 'object' || outer.envelope.walletId !== LABEL) throw new ChatBackupError('notChats');
+  // Chats files are always sealed at PBKDF2_MIN_ITERATIONS: a file asking for more would only make the phone
+  // work for a long time before saying no.
+  if (outer.envelope.iterations !== PBKDF2_MIN_ITERATIONS) throw new ChatBackupError('damaged', 'rounds');
   return outer;
 }
 
@@ -117,7 +127,8 @@ export function cleanChats(raw, now = Date.now()) {
     const msgs = [];
     for (const m of c.msgs.slice(-MESSAGES_MAX)) {
       const x = cleanMsg(m);
-      if (!x || [...x.body].length > BODY_MAX_CHARS || ids.has(`${x.dir}:${x.id}`)) continue;
+      // The cheap length first: spreading a huge body into characters would cost hundreds of MB.
+      if (!x || x.body.length > BODY_MAX_CHARS * 2 || [...x.body].length > BODY_MAX_CHARS || ids.has(`${x.dir}:${x.id}`)) continue;
       // Not from the future (it would sort above everything here), not before BEAM's messages existed, and only
       // what was really sent or received: an unsent message would come with a "Try again" that sends it as you.
       if (x.ts > now + MAX_SKEW_MS || x.ts < EARLIEST_TS || !sentOrReceived(x)) continue;
@@ -137,7 +148,7 @@ export function cleanChats(raw, now = Date.now()) {
  */
 export async function overlapWith(vault, data) {
   const idx = await vault.index();
-  return data.convs.filter((c) => idx.convs[c.pk]).map((c) => ({ pk: c.pk, name: idx.convs[c.pk].name || c.name || null }));
+  return data.convs.filter((c) => idx.convs[c.pk]).map((c) => ({ pk: c.pk, name: idx.convs[c.pk].name || null })); // never the file's own name
 }
 
 /**
@@ -168,31 +179,58 @@ export async function mergeChats(vault, data, now = Date.now()) {
         fresh = fresh.slice(-Math.max(0, space)); // the newest that fit; nothing here is pushed out
         if (space <= 0) fresh = [];
       }
-      if (!fresh.length) continue;
+      if (!fresh.length) {
+        // A chat whose messages were written but whose line in the index was not (a write cut short): the line is
+        // made again from its messages, or the vault would empty it as one nobody started.
+        if (!cur && conv.msgs.length) {
+          tx.index.convs[c.pk] = indexLine(conv.msgs, c, null);
+          room--;
+          chats++;
+        }
+        continue;
+      }
       // Imported messages are read, answered where they came from, and marked as brought in from a file.
       for (const m of fresh) {
         m.imported = true;
         if (m.dir === 'in') m.acked = true;
       }
-      // One history by time; for the same time, what was here first stays first.
-      conv.msgs = [...conv.msgs.map((m, i) => [m, 0, i]), ...fresh.map((m, i) => [m, 1, i])]
-        .sort((x, y) => x[0].ts - y[0].ts || x[1] - y[1] || x[2] - y[2])
-        .map(([m]) => m);
-      const last = conv.msgs[conv.msgs.length - 1];
-      tx.index.convs[c.pk] = {
-        name: (cur && cur.name) || c.name,
-        display: (cur && cur.display) || c.display,
-        lastTs: last.ts,
-        lastText: last.body.slice(0, 200),
-        lastDir: last.dir,
-        unread: cur ? cur.unread : 0,
-      };
+      conv.msgs = mergeIn(conv.msgs, fresh);
+      tx.index.convs[c.pk] = indexLine(conv.msgs, c, cur);
       if (!cur) room--;
       chats++;
       added += fresh.length;
     }
     return { chats, messages: added, left };
   }, now);
+}
+
+/**
+ * The messages here keep the order they arrived in (a sender's clock cannot move one): the file's messages,
+ * oldest first, are slotted in before the first message here that is later than them.
+ */
+function mergeIn(here, fresh) {
+  const incoming = [...fresh].sort((a, b) => a.ts - b.ts);
+  const out = [];
+  let j = 0;
+  for (const m of here) {
+    while (j < incoming.length && incoming[j].ts < m.ts) out.push(incoming[j++]);
+    out.push(m);
+  }
+  while (j < incoming.length) out.push(incoming[j++]);
+  return out;
+}
+
+/** A conversation's line in the index, from its messages. */
+function indexLine(msgs, c, cur) {
+  const last = msgs[msgs.length - 1];
+  return {
+    name: (cur && cur.name) || c.name,
+    display: (cur && cur.display) || c.display,
+    lastTs: last.ts,
+    lastText: last.body.slice(0, 200),
+    lastDir: last.dir,
+    unread: cur ? cur.unread : 0,
+  };
 }
 
 /** The file's name: the date it was made, nothing about whose chats they are. */

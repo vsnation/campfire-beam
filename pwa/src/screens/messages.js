@@ -108,7 +108,14 @@ export default function messages(app) {
       return put(body, notice('error', why(e)), secondary(t('Try again'), load));
     }
     if (!alive) return;
-    if (!me.profile) return put(body, ...registerParts());
+    if (!me.profile) {
+      // Chats brought in from a file can be read before this wallet has a name (a new wallet starts without
+      // one): listed under the form, so they are never out of sight.
+      const saved = await chat.conversations().catch(() => []);
+      if (!alive) return;
+      const savedList = saved.length ? [h('h3', { class: 'section-title', text: t('Your saved chats') }), h('div', { class: 'card list', 'data-testid': 'chat-saved' }, ...saved.map((c) => convRow(c)))] : [];
+      return put(body, ...registerParts(), ...savedList);
+    }
     await renderList();
     if (!stopPoll) stopPoll = poller(app, () => alive, () => renderList());
   }

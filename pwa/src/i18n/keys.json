@@ -11096,7 +11096,8 @@
   },
   "At least {min} characters": {
     "where": [
-      "screens/backup.js"
+      "screens/backup.js",
+      "screens/chat_backup_ui.js"
     ],
     "placeholders": [
       "min"
@@ -13535,9 +13536,30 @@
       "screens/chat_backup_ui.js"
     ]
   },
+  "Your chats are too many for one file (over 64 MB). Delete chats you no longer need, then save again.": {
+    "where": [
+      "screens/chat_backup_ui.js"
+    ]
+  },
   "This file is damaged and cannot be opened. Nothing was changed.": {
     "where": [
       "screens/chat_backup_ui.js"
+    ]
+  },
+  "The chats file could not be made: {reason} Nothing was saved.": {
+    "where": [
+      "screens/chat_backup_ui.js"
+    ],
+    "placeholders": [
+      "reason"
+    ]
+  },
+  "The chats could not be added: {reason} Try again; nothing here was removed.": {
+    "where": [
+      "screens/chat_backup_ui.js"
+    ],
+    "placeholders": [
+      "reason"
     ]
   },
   "Chats: {chats} · Messages: {messages}": {
@@ -13573,12 +13595,12 @@
       "screens/messages.js"
     ]
   },
-  "Password for the file": {
+  "No chats to save yet.": {
     "where": [
       "screens/chat_backup_ui.js"
     ]
   },
-  "No chats to save yet.": {
+  "Password for the file": {
     "where": [
       "screens/chat_backup_ui.js"
     ]
@@ -20194,6 +20216,11 @@
     ]
   },
   "Opening your messages…": {
+    "where": [
+      "screens/messages.js"
+    ]
+  },
+  "Your saved chats": {
     "where": [
       "screens/messages.js"
     ]

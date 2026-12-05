@@ -139,9 +139,9 @@ test('what a file may not do: wrong format, a newer version, too big, damaged in
   outer.envelope.ct = (ct[0] === 'A' ? 'B' : 'A') + ct.slice(1);
   await assert.rejects(() => B.openChats(outer, PW), (e) => e.code === 'wrongPassword' || e.code === 'damaged');
   // the rounds are bound: lowering them is refused, not quietly used
-  const weak = B.readChatsFile(text);
+  const weak = JSON.parse(text);
   weak.envelope.iterations = 1000;
-  await assert.rejects(() => B.openChats(weak, PW), (e) => e.code === 'damaged');
+  assert.throws(() => B.readChatsFile(JSON.stringify(weak)), (e) => e.code === 'damaged');
   const empty = B.readChatsFile(await B.sealChats({ v: 1, convs: [] }, PW));
   await assert.rejects(() => B.openChats(empty, PW), (e) => e.code === 'empty');
 });
@@ -161,6 +161,48 @@ test('nothing in a file is trusted: bad keys, bad messages, oversized bodies, od
   assert.equal(data.convs[0].name, null, 'a name that is not a BEAM name is dropped');
   assert.equal(data.convs[0].display.length, 64);
   assert.deepEqual(data.convs[0].msgs.map((m) => m.id), [id(1)]);
+});
+
+test('the order things arrived in here is kept; a retry after a write cut short rebuilds what it left', async () => {
+  const here = vaultOf('ab'.repeat(32));
+  // arrived here in this order, though the second was dated earlier by its sender
+  await seed(here, A, [
+    { id: id(1), dir: 'in', ts: T0 + 100, body: 'first to arrive' },
+    { id: id(2), dir: 'in', ts: T0 + 50, body: 'second to arrive' },
+  ]);
+  const data = B.cleanChats({ v: 1, convs: [{ pk: A, msgs: [{ id: id(3), dir: 'in', ts: T0 + 10, body: 'older, from the file' }, { id: id(4), dir: 'in', ts: T0 + 200, body: 'newer, from the file' }] }] }, NOW);
+  await B.mergeChats(here, data, NOW);
+  assert.deepEqual((await here.messages(A)).map((m) => m.body), ['older, from the file', 'first to arrive', 'second to arrive', 'newer, from the file']);
+  // storage refuses the index write once, after the chat's own record was written (a write cut short)
+  const kv = mapKv();
+  let failIndex = true;
+  const flaky = { get: kv.get, set: async (k, v) => {
+    if (failIndex && k.endsWith('chat:index') && v && v.rec === 'index' && kv.m.has(k)) {
+      failIndex = false;
+      throw new Error('quota');
+    }
+    return kv.set(k, v);
+  } };
+  const cut = new ChatVault({ kv: flaky, walletId: 'ac'.repeat(8), dbPass: 'ac'.repeat(32) });
+  await cut.index(); // the vault exists (its first index is written)
+  await cut.change(() => {}, NOW);
+  const file = B.cleanChats({ v: 1, convs: [{ pk: C, msgs: [{ id: id(1), dir: 'in', ts: T0, body: 'written' }] }] }, NOW);
+  await assert.rejects(() => B.mergeChats(cut, file, NOW));
+  // the retry: nothing is new in that chat, but its line is made again instead of the chat being emptied
+  assert.deepEqual(await B.mergeChats(cut, file, NOW), { chats: 1, messages: 0, left: 0 });
+  assert.deepEqual((await cut.messages(C)).map((m) => m.body), ['written']);
+  assert.equal((await cut.index()).convs[C].lastText, 'written');
+});
+
+test("a file's size says little about how much was said; a file asking for other rounds is refused before opening", async () => {
+  const one = await B.sealChats({ v: 1, convs: [{ pk: A, name: null, display: '', msgs: [{ id: id(1), dir: 'in', ts: T0, body: 'x' }] }] }, PW);
+  const many = await B.sealChats({ v: 1, convs: [{ pk: A, name: null, display: '', msgs: Array.from({ length: 100 }, (_, i) => ({ id: id(i + 1), dir: 'in', ts: T0 + i, body: 'a short message' })) }] }, PW);
+  assert.equal(one.length, many.length, 'padded to the same size');
+  const outer = JSON.parse(one);
+  outer.envelope.iterations = 20000000;
+  assert.throws(() => B.readChatsFile(JSON.stringify(outer)), (e) => e.code === 'damaged');
+  const { summary } = await B.openChats(B.readChatsFile(one), PW);
+  assert.deepEqual(summary, { chats: 1, messages: 1 }, 'the padding is not read as content');
 });
 
 test("the file's name says when it was made, nothing about whose chats they are", () => {

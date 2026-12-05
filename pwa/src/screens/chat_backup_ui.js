@@ -8,7 +8,7 @@ import { h } from '../lib/dom.js';
 import { icon } from '../lib/icons.js';
 import { notice, openSheet, toast, focusSoon } from '../lib/ui.js';
 import { openWithPasswordFor } from '../lib/session.js';
-import { deliverExport } from '../lib/export.js';
+import { deliverExport, CLOUD_MIN_PASSWORD } from '../lib/export.js';
 import { passwordWeakness } from '../lib/password_strength.js';
 import { formatFileSize } from '../lib/wallet_file.js';
 import { chatVaultFor } from '../lib/chat_vault.js';
@@ -25,8 +25,16 @@ export function chatsProblem(e) {
   if (code === 'tooBig') return t('This file is too big to open here.');
   if (code === 'wrongPassword') return t("That password didn't open the file. Check it and try again.");
   if (code === 'empty') return t('This file has no chats in it.');
+  if (code === 'tooMuch') return t('Your chats are too many for one file (over 64 MB). Delete chats you no longer need, then save again.');
   if (e && e.code === 'locked') return t('Unlock the wallet first.');
   return t('This file is damaged and cannot be opened. Nothing was changed.');
+}
+
+/** What went wrong while saving or adding (not with the file itself): said as it is, never as "damaged". */
+function stepProblem(e, step) {
+  if (e instanceof ChatBackupError || (e && e.code === 'locked')) return chatsProblem(e);
+  const reason = String((e && e.message) || e).slice(0, 120);
+  return step === 'save' ? t('The chats file could not be made: {reason} Nothing was saved.', { reason }) : t('The chats could not be added: {reason} Try again; nothing here was removed.', { reason });
 }
 
 const counts = (s) => t('Chats: {chats} · Messages: {messages}', { chats: s.chats, messages: s.messages });
@@ -76,14 +84,25 @@ export function pickChatsFile(app) {
 }
 
 /** Save chats: who is asking -> a password for the file -> sealed -> a fresh tap saves it. */
-export function exportChatsSheet(app) {
+export async function exportChatsSheet(app) {
+  // Nothing to save: said at once, before any password is asked.
+  try {
+    const idx = await chatVaultFor(app).index();
+    if (!Object.keys(idx.convs).length) {
+      toast(t('No chats to save yet.'));
+      return;
+    }
+  } catch (e) {
+    toast(chatsProblem(e));
+    return;
+  }
   let step = 'who';
   let file = null;
   let summary = null;
   let busy = false;
   let message = null;
   const pw = field({ 'aria-label': t('Beam PWA password'), placeholder: t('Password'), 'data-testid': 'chats-pw' });
-  const pw1 = field({ 'aria-label': t('Password for the file'), placeholder: t('Password for the file'), 'data-testid': 'chats-pw1' });
+  const pw1 = field({ 'aria-label': t('Password for the file'), placeholder: t('At least {min} characters', { min: CLOUD_MIN_PASSWORD }), 'data-testid': 'chats-pw1' });
   const pw2 = field({ 'aria-label': t('The same password again'), placeholder: t('The same password again'), 'data-testid': 'chats-pw2' });
   openSheet((close, rerender) => {
     const who = async () => {
@@ -109,7 +128,8 @@ export function exportChatsSheet(app) {
     };
     const seal = async () => {
       if (busy) return;
-      const weak = passwordWeakness(pw1.value);
+      // A file can be attacked offline for as long as anyone likes: as long as the cloud copy's password.
+      const weak = passwordWeakness(pw1.value, { min: CLOUD_MIN_PASSWORD });
       if (weak) {
         message = notice('warn', weak.text);
         return rerender();
@@ -135,7 +155,7 @@ export function exportChatsSheet(app) {
         message = null;
         step = 'save';
       } catch (e) {
-        message = notice('error', chatsProblem(e));
+        message = notice('error', stepProblem(e, 'save'));
       }
       busy = false;
       rerender();
@@ -271,7 +291,7 @@ export async function importChatsSheet(app, f) {
         opened = null;
         step = 'done';
       } catch (e) {
-        message = notice('error', chatsProblem(e));
+        message = notice('error', stepProblem(e, 'add'));
       }
       busy = false;
       rerender();
