@@ -143,9 +143,15 @@ jobs:
           TAG: ${{ inputs.release_tag }}
         run: |
           cd cores
-          cat SHA256SUMS-*.txt | sort -k2 > SHA256SUMS.txt
+          # The library pipeline publishes to the same pre-release: keep its lines (it merges ours the same way).
+          if gh release view "$TAG" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release download "$TAG" -R "$GITHUB_REPOSITORY" -p SHA256SUMS.txt || true
+          fi
+          touch SHA256SUMS.txt
+          cat SHA256SUMS-*.txt >> SHA256SUMS.txt
           rm SHA256SUMS-*.txt
-          sha256sum -c SHA256SUMS.txt
+          sort -u -k2 -o SHA256SUMS.txt SHA256SUMS.txt
+          sha256sum -c --ignore-missing SHA256SUMS.txt
           notes="Campfire's BEAM core, tag beam-7.5.14548 + scripts/beam/core/patches, built and verified by run ${GITHUB_RUN_ID} (commit ${GITHUB_SHA}). Not an app: the Campfire builds pin these SHA-256."
           if gh release view "$TAG" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             gh release upload "$TAG" -R "$GITHUB_REPOSITORY" --clobber ./*
