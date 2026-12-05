@@ -147,12 +147,12 @@ export class DappSession {
         if (!ok || this.closed) throw new RpcError(RPC.userRejected);
         return this.forward(method, params);
       }
-      case 'read_messages': {
-        // The wallet keeps every app's SBBS messages in one table. Beam PWA's own messages (lib/chat_proto.js)
-        // are private conversations: no dApp sees them, not even that they exist.
-        const r = await this.forward(method, params);
-        return Array.isArray(r) ? r.filter((m) => !isChatMessage(m)) : r;
-      }
+      case 'read_messages':
+        // Refused (the core's table allows it from 7.4). The wallet keeps every app's SBBS messages in one table,
+        // so a dApp reading it could spot a marker someone sent to an @name's public address and learn that this
+        // wallet is that @name, or see when Beam PWA's own messages come and go.
+        if (this.onRefused) this.onRefused(t("Beam PWA refused this request: it reads the wallet's messages. Nothing was shared."));
+        throw new RpcError(RPC.notAllowed, "Beam PWA refused this request: it reads the wallet's messages. Nothing was shared."); // i18n-ignore: sent to the dApp
       case 'wallet_status':
       case 'calc_change':
         if (!(await this.balanceAllowed()) || this.closed) throw new RpcError(RPC.userRejected, 'The person did not let this dApp see the balance.'); // i18n-ignore: sent to the dApp

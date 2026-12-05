@@ -1,0 +1,165 @@
+Campfire wasm patch 0115: SBBS messages: a size cap on arrival, no unbounded parse, bounded answers, and
+unreadable rows that still move the reader on.
+
+Found by the pre-release audit of the Beam PWA messenger, whose chat address is public in a contract:
+- Wallet::OnSpecialMsg reserved memory for whatever size the sender claimed and stored up to the 1 MB
+  SBBS limit. The engine has 100 MB, fixed. Messages over 32 KB are now dropped on arrival (the claimed
+  size and the bytes actually received are both checked).
+- read_messages ran json::parse on every row; it recurses without a limit, so one row of "[[[[..."
+  overflowed the stack on every read. Rows over 32 KB or nested deeper than 64 are not parsed.
+- 0113 left unreadable rows out of the answer, and 0114's LIMIT applies before that: 200 junk rows
+  made every "after" read return [], so the reader never moved past them and nothing real was read
+  again. "after" reads now answer such a row as {id, message: null}: the id only, since the sender and
+  the time are the sender's choice. Other reads still leave it out.
+- readIMs and readIMsAfter stop at about 2 MB of messages per answer, and give a row over 32 KB (stored
+  before this patch) back empty: all=true read the whole table into the engine's fixed memory. readIMs
+  now reads in id order (all=false oldest first, all=true newest first) instead of by the sender's
+  timestamp, so rows dated in the future cannot fill every cut answer while the pointer skips the rest.
+
+--- a/wallet/api/v7_4/v7_4_api_defs.h
++++ b/wallet/api/v7_4/v7_4_api_defs.h
+@@ -47,6 +47,9 @@
+         struct Response
+         {
+             std::vector<InstantMessage> messages;
++            // Campfire patch 0115: "after" reads answer a row that is not usable as {id, message: null},
++            // so the reader moves past it instead of reading it again forever.
++            bool keepUnreadable = false;
+         };
+     };
+ }
+--- a/wallet/api/v7_4/v7_4_api_handle.cpp
++++ b/wallet/api/v7_4/v7_4_api_handle.cpp
+@@ -25,7 +25,11 @@
+     void V74Api::onHandleReadSbbsMessages(const JsonRpcId& id, ReadSbbsMessages&& req)
+     {
+         if (req.hasAfter)
+-            doResponse(id, ReadSbbsMessages::Response{ getWalletDB()->readIMsAfter(req.after, req.count)});
++        {
++            ReadSbbsMessages::Response res{ getWalletDB()->readIMsAfter(req.after, req.count)};
++            res.keepUnreadable = true;
++            doResponse(id, res);
++        }
+         else
+             doResponse(id, ReadSbbsMessages::Response{ getWalletDB()->readIMs(req.all)});
+     }
+--- a/wallet/api/v7_4/v7_4_api_parse.cpp
++++ b/wallet/api/v7_4/v7_4_api_parse.cpp
+@@ -90,9 +90,38 @@
+     {
+         // Anyone who knows an address can store any bytes here. One row that is not JSON made
+         // json::parse throw, failing every read_messages after it (with all=true, forever).
+-        auto body = json::parse(message.m_message, nullptr, false);
++        // Campfire patch 0115: the parser recurses without a limit, so a row nested deeper than 64 or
++        // over 32 KB is not parsed at all; "after" reads answer such a row as {id, message: null}.
++        auto usable = [](const std::string& s)
++        {
++            if (s.size() > 32 * 1024)
++                return false;
++            int depth = 0;
++            bool inString = false, escaped = false;
++            for (char c : s)
++            {
++                if (inString)
++                {
++                    if (escaped) escaped = false;
++                    else if (c == '\\') escaped = true;
++                    else if (c == '"') inString = false;
++                    continue;
++                }
++                if (c == '"') inString = true;
++                else if (c == '[' || c == '{') { if (++depth > 64) return false; }
++                else if (c == ']' || c == '}') --depth;
++            }
++            return true;
++        };
++        json body = usable(message.m_message) ? json::parse(message.m_message, nullptr, false) : json(json::value_t::discarded);
+         if (body.is_discarded())
++        {
++            if (!res.keepUnreadable)
++                continue;
++            // Only the id, to move the reader on: the sender and the time are whatever the sender chose.
++            msg["result"].push_back({{"id", message.m_id}, {"message", nullptr}});
+             continue;
++        }
+         msg["result"].push_back(
+             {
+                 {"id", message.m_id},
+--- a/wallet/core/wallet.cpp
++++ b/wallet/core/wallet.cpp
+@@ -1141,8 +1141,13 @@
+                 if (!receiver.is_initialized() || !receiver->m_OwnID)
+                     return;
+ 
++                // Campfire patch 0115: a stored message is at most 32 KB. The size field is the sender's
++                // word, and reserve() on it could ask for any amount of memory; anything bigger is dropped.
++                constexpr size_t kMaxStoredIm = 32 * 1024;
+                 size_t message_size = 0;
+                 msg.GetParameter((TxParameterID) 0, message_size);
++                if (message_size > kMaxStoredIm)
++                    return;
+ 
+                 Timestamp timestamp;
+                 msg.GetParameter((TxParameterID) 1, timestamp);
+@@ -1150,6 +1155,8 @@
+                 ByteBuffer message_bb;
+                 message_bb.reserve(message_size);
+                 msg.GetParameter((TxParameterID) 2, message_bb);
++                if (message_bb.size() > kMaxStoredIm)
++                    return;
+                 std::string message(message_bb.begin(), message_bb.end());
+ 
+                 m_WalletDB->storeIM(timestamp, msg.m_From, myID, message, true, false);
+--- a/wallet/core/wallet_db.cpp
++++ b/wallet/core/wallet_db.cpp
+@@ -5373,18 +5373,28 @@
+     std::vector<InstantMessage> WalletDB::readIMs(bool all)
+     {
+         std::vector<InstantMessage> messages;
++        // Campfire patch 0115: in id order, not by timestamp: the timestamp is the sender's choice, and with the
++        // 2 MB cut below, rows sent "from the future" could fill every answer while the pointer skipped the rest.
+         const char* req = all
+-            ? "SELECT * FROM " IM_NAME " ORDER BY timestamp DESC;"
+-            : "SELECT * FROM " IM_NAME " WHERE ID > ?1 ORDER BY timestamp DESC;";
++            ? "SELECT * FROM " IM_NAME " ORDER BY ID DESC;"
++            : "SELECT * FROM " IM_NAME " WHERE ID > ?1 ORDER BY ID ASC;";
+ 
+         sqlite::Statement stm(this, req);
+         if (!all) stm.bind(1, m_lastReadIMId);
+ 
++        // Campfire patch 0115: the same limits as readIMsAfter. all=true read the whole table into the engine's
++        // fixed memory, and anyone who knows an address can keep adding rows.
++        size_t total = 0;
+         while (stm.step())
+         {
+             auto& message = messages.emplace_back();
+             int colIdx = 0;
+             ENUM_IM_FIELDS(STM_GET_LIST, NOSEP, message);
++            if (message.m_message.size() > 32 * 1024)
++                message.m_message.clear();
++            total += message.m_message.size();
++            if (total > 2 * 1024 * 1024)
++                break;
+         }
+ 
+         if (!messages.empty())
+@@ -5408,11 +5418,19 @@
+         sqlite::Statement stm(this, "SELECT * FROM " IM_NAME " WHERE ID > ?1 ORDER BY ID ASC LIMIT ?2;");
+         stm.bind(1, id);
+         stm.bind(2, nMax);
++        // Campfire patch 0115: at most about 2 MB per answer (the engine has 100 MB, fixed), and a row
++        // over 32 KB (stored before this patch dropped them) comes back empty, with its id.
++        size_t total = 0;
+         while (stm.step())
+         {
+             auto& message = messages.emplace_back();
+             int colIdx = 0;
+             ENUM_IM_FIELDS(STM_GET_LIST, NOSEP, message);
++            if (message.m_message.size() > 32 * 1024)
++                message.m_message.clear();
++            total += message.m_message.size();
++            if (total > 2 * 1024 * 1024)
++                break;
+         }
+         return messages;
+     }

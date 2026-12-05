@@ -14,11 +14,11 @@
 // They are kept on this device sealed (lib/chat_vault.js), never on a server.
 //
 // The chat key is derived from the wallet's master key with key material "pwa-chat.user" + CHAT_CID.
-// No dApp can sign with it (lib/dapps/policy.js reserves it), and no dApp sees these messages
-// (lib/dapps/session.js filters them out of read_messages).
+// No dApp can sign with it (lib/dapps/policy.js reserves it) or derive it (engine patch 0116), and no dApp
+// reads messages at all (lib/dapps/session.js refuses read_messages).
 
 import { t } from './i18n.js';
-import { nativeApp } from './contracts.js';
+import { nativeApp, privilegedApp } from './contracts.js';
 import { loadShader } from './shaders.js';
 import { readContractTx, entryFee, toHex, fromHex, le, concat, bytesEqual, spendText } from './contract_tx.js';
 import { keyHashOf, CHAT_CID } from './dapps/policy.js';
@@ -56,8 +56,10 @@ const DIRECTORY_TTL_MS = 60 * 1000;
 // A name has cost about 10 BEAM; a quote far above that (the owner may raise the fee) is refused, not shown.
 export const PRICE_CEILING = 2500000000n; // 25 BEAM
 const READ_BATCH = 200;
-// At most this many delivery notes per read: each costs this device a proof of work.
+// At most this many delivery notes per read, and per ACKS_WINDOW_MS across reads: each costs this device a
+// proof of work, and the poller may read many times in a row.
 const ACKS_MAX = 20;
+const ACKS_WINDOW_MS = 5000;
 
 const ARGS_REGISTER = 33 + 40 + NAME_MAX + DISPLAY_MAX_BYTES + 8;
 const ARGS_UPDATE = 33 + 40 + DISPLAY_MAX_BYTES;
@@ -276,6 +278,14 @@ function consentMatches(getBuilt) {
  */
 export function createChat(deps) {
   const now = deps.now || (() => Date.now());
+  const ackBudget = { at: -Infinity, left: 0 };
+  /** One delivery note from the shared budget, or false when this window's notes are spent. */
+  const takeAck = () => {
+    if (now() - ackBudget.at >= ACKS_WINDOW_MS) Object.assign(ackBudget, { at: now(), left: ACKS_MAX });
+    if (ackBudget.left <= 0) return false;
+    ackBudget.left--;
+    return true;
+  };
   let meCache = null;
   let flow = null;
   const whois = new Map(); // pk -> {profile|null, at}
@@ -602,7 +612,7 @@ export function createChat(deps) {
 
     /**
      * Reads what arrived since last time, keeps what passes every check, answers each message with a
-     * delivery note. Resolves with {added: [{pk, id}], read: n}.
+     * delivery note. Resolves with {added: [{pk, id}], read: n, more}: more is true until a read comes back empty.
      */
     async receive() {
       const m = await me();
@@ -674,7 +684,7 @@ export function createChat(deps) {
           // Delivery notes go out at once only where this wallet has written too; elsewhere when the chat
           // is opened (markRead). A stranger learns nothing about when this wallet is online, and cannot
           // make it do proof of work just by writing to it.
-          const ackNow = c.msgs.some((y) => y.dir === 'out') && acks.length < ACKS_MAX;
+          const ackNow = c.msgs.some((y) => y.dir === 'out') && acks.length < ACKS_MAX && takeAck();
           c.msgs.push({ id: msg.id, dir: 'in', ts: Math.min(msg.ts, now()), body: msg.body, ...(ackNow ? { acked: true } : {}) });
           const cur = tx.index.convs[msg.from] || { unread: 0, lastTs: 0 };
           tx.index.convs[msg.from] = { ...cur, name: peer.name, display: peer.display, unread: (cur.unread || 0) + 1, lastTs: Math.max(cur.lastTs || 0, Math.min(msg.ts, now())), lastText: msg.body.slice(0, 200), lastDir: 'in' };
@@ -687,7 +697,7 @@ export function createChat(deps) {
       for (const a of acks) {
         await deliver(a.peer, P.draft({ cid: CHAT_CID, k: 'ack', from: m.pk, to: a.peer.pk, body: a.id, ts: now() })).catch(() => {});
       }
-      return { added, read: rows.length, more: !stopped && rows.length >= READ_BATCH };
+      return { added, read: rows.length, more: !stopped && rows.length > 0 };
     },
   };
   return svc;
@@ -712,10 +722,14 @@ export function forgetChat() {
   live = null;
 }
 
-/** Messages on the running wallet's own app, with the pinned shader. One per wallet session. */
+/**
+ * Messages on the running wallet's own apps, with the pinned shader. One per wallet session. Contract calls
+ * go to the privileged app: engine patch 0116 lets only privilege 1 derive the messages key, so no dApp (all at
+ * privilege 0) can. Plain wallet calls (read_messages, sign_message, addresses) stay on the ordinary app.
+ */
 export function chatFor(session, { vault }) {
   if (live && live.session === session) return live.svc;
-  const withApp = () => Promise.all([nativeApp(), loadShader('chat')]);
+  const withApp = () => Promise.all([privilegedApp(), loadShader('chat')]);
   const svc = createChat({
     view: async (a) => {
       const [app, shader] = await withApp();

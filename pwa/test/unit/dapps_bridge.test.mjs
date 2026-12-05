@@ -213,20 +213,28 @@ test('runner: messages posted to the wallet window, or malformed ones on the por
   delete globalThis.document;
 });
 
-
-test("session: a dApp's read_messages never shows Beam PWA's own messages", async () => {
-  const stored = [
-    { id: 1, timestamp: 1, sender: 'aa', message: { hello: 'dapp' } },
-    { id: 2, timestamp: 2, sender: 'bb', message: { pwachat: 1, k: 'dm', body: 'private' } },
-    { id: 3, timestamp: 3, sender: 'cc', message: { pwachat: 9 } },
-    { id: 4, timestamp: 4, sender: 'dd', message: ['pwachat'] },
-  ];
-  const app = { calls: [], async call(method, params) { this.calls.push({ method, params }); return structuredClone(stored); } };
+test("session: a dApp cannot read the wallet's messages at all (one table holds every app's)", async () => {
+  const app = { calls: [], async call(method, params) { this.calls.push({ method, params }); return []; } };
   const s = new DappSession({ appName: 'x', app, confirmSign: async () => true, apiVersion: '7.4' });
-  const r = parse(await s.handle(req(1, 'read_messages', { all: true })));
-  assert.deepEqual(r.result.map((m) => m.id), [1, 4]);
-  assert.ok(!JSON.stringify(r).includes('private'));
+  for (const params of [{ all: true }, { after: 0, count: 10 }, {}]) {
+    const r = parse(await s.handle(req(1, 'read_messages', params)));
+    assert.equal(r.error.code, -32020);
+  }
+  assert.equal(app.calls.length, 0, 'nothing reached the wallet');
+});
+
+test('isChatMessage: what counts as one of Beam PWA\'s own messages', () => {
   assert.equal(isChatMessage({ message: { pwachat: 1 } }), true);
   assert.equal(isChatMessage({ message: 'pwachat' }), false);
   assert.equal(isChatMessage(null), false);
+});
+
+test('a request nested deeper than any wallet call is refused before the engine parses it', async () => {
+  const { parseRequest, depthOver, MAX_DEPTH } = await import('../../src/lib/dapps/rpc.js');
+  const deep = (n) => '['.repeat(n) + ']'.repeat(n);
+  assert.throws(() => parseRequest(`{"jsonrpc":"2.0","id":1,"method":"tx_list","params":{"x":${deep(5000)}}}`), (e) => e.error.code === -32600 || /deeper/.test(e.error.message));
+  const ok = parseRequest(`{"jsonrpc":"2.0","id":1,"method":"invoke_contract","params":{"contract":[1,2,3],"args":"a=1"}}`);
+  assert.equal(ok.method, 'invoke_contract');
+  assert.equal(depthOver(JSON.parse(deep(MAX_DEPTH)), MAX_DEPTH), false);
+  assert.equal(depthOver(JSON.parse(deep(MAX_DEPTH + 1)), MAX_DEPTH), true);
 });

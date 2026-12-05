@@ -558,6 +558,7 @@
   "The dApp frame did not start.": "Khung dApp không khởi động.",
   "The dApp reloaded or left its page, so Beam PWA closed it.": "dApp đã tải lại hoặc rời khỏi trang của nó, nên Beam PWA đã đóng nó.",
   "The dApp could not start: {reason}": "dApp không khởi động được: {reason}",
+  "Beam PWA refused this request: it reads the wallet's messages. Nothing was shared.": "Beam PWA đã từ chối yêu cầu này: nó đọc tin nhắn của ví. Không có gì được chia sẻ.",
   "Finance": "Tài chính",
   "Games": "Trò chơi",
   "Technology": "Công nghệ",

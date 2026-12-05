@@ -115,10 +115,10 @@ prepare_source() {
 apply_patches() {
     local p
     for p in "${PATCH_DIR}"/*.patch; do
-        if (cd "$BEAM_SRC" && patch -p1 -R --dry-run -s -f < "$p" >/dev/null 2>&1); then
+        if (cd "$BEAM_SRC" && patch -p1 -R --dry-run -s -f -F 0 < "$p" >/dev/null 2>&1); then
             log "patch already applied: $(basename "$p")"
         else
-            (cd "$BEAM_SRC" && patch -p1 --forward -s < "$p") || die "patch failed: $(basename "$p")"
+            (cd "$BEAM_SRC" && patch -p1 --forward -s -F 0 --no-backup-if-mismatch < "$p") || die "patch failed: $(basename "$p")"
             log "applied $(basename "$p")"
         fi
     done

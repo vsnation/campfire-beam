@@ -558,6 +558,7 @@
   "The dApp frame did not start.": "dApp 框架未能启动。",
   "The dApp reloaded or left its page, so Beam PWA closed it.": "该 dApp 重新加载或离开了它的页面，因此 Beam PWA 关闭了它。",
   "The dApp could not start: {reason}": "该 dApp 无法启动：{reason}",
+  "Beam PWA refused this request: it reads the wallet's messages. Nothing was shared.": "Beam PWA 拒绝了此请求：它会读取钱包的消息。未共享任何内容。",
   "Finance": "金融",
   "Games": "游戏",
   "Technology": "技术",

@@ -558,6 +558,7 @@
   "The dApp frame did not start.": "dApp 프레임이 시작되지 않았어요.",
   "The dApp reloaded or left its page, so Beam PWA closed it.": "dApp이 새로고침했거나 페이지를 벗어나서 Beam PWA가 닫았어요.",
   "The dApp could not start: {reason}": "dApp을 시작할 수 없었어요: {reason}",
+  "Beam PWA refused this request: it reads the wallet's messages. Nothing was shared.": "Beam PWA가 이 요청을 거부했습니다: 지갑의 메시지를 읽는 요청입니다. 아무것도 공유되지 않았습니다.",
   "Finance": "금융",
   "Games": "게임",
   "Technology": "기술",

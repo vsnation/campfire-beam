@@ -38,7 +38,7 @@ test('contract_file is stripped from any other method too', async () => {
 test('privileged shaders: the listed hash is refused, one byte different is just another shader', async () => {
   const shader = [1, 2, 3];
   const custom = new RequestSanitizer(DEFAULT_REQUEST_LIMITS, [createHash('sha256').update(Buffer.from(shader)).digest('hex')]);
-  await assert.rejects(custom.sanitize('invoke_contract', { contract: shader }), rpcError(-32020, /reserves for its own name service/));
+  await assert.rejects(custom.sanitize('invoke_contract', { contract: shader }), rpcError(-32020, /reserves for its own names and messages/));
   assert.deepEqual((await custom.sanitize('invoke_contract', { contract: [1, 2, 4], args: 'a=b' })).contract, [1, 2, 4]);
 });
 

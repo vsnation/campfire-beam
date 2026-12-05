@@ -225,6 +225,31 @@ test('a message goes out signed, arrives, is shown once, and is marked delivered
   assert.equal((await alice.chat.messages(B)).find((m) => m.body === 'second').state, 'delivered');
 });
 
+test('delivery notes share one budget across reads: at most 20 every 5 s, however often the inbox is read', async () => {
+  const net = network();
+  let clock = 1764950000000;
+  const now = () => clock;
+  const A = `${'a1'.repeat(32)}00`;
+  const B = `${'b2'.repeat(32)}01`;
+  const alice = wallet(net, { name: 'alice', pk: A, secret: 'aa'.repeat(32), now });
+  const bob = wallet(net, { name: 'bob', pk: B, secret: 'bb'.repeat(32), now });
+  await bob.chat.send(A, 'hi'); // bob has written: alice's messages are acknowledged on arrival
+  await alice.chat.receive();
+  await alice.chat.send(B, 'hello'); // and alice has written: bob's are too
+  const acksTo = () => (net.inboxes.get(C.addr80(alice.addr)) || []).filter((r) => r.message && r.message.k === 'ack').length;
+  const before = acksTo();
+  for (let round = 0; round < 3; round++) {
+    for (let i = 0; i < 15; i++) await alice.chat.send(B, `m${round}.${i}`);
+    clock += 100;
+    await bob.chat.receive(); // three reads inside one 5 s window
+  }
+  assert.equal(acksTo() - before, 20, 'one budget for the window');
+  clock += 5000;
+  await alice.chat.send(B, 'later');
+  await bob.chat.receive();
+  assert.equal(acksTo() - before, 21, 'the next window has notes again');
+});
+
 test('a blocked sender is dropped unread and gets no delivery note; unblocking lets later messages in', async () => {
   const net = network();
   let clock = 1764950000000;
@@ -322,6 +347,28 @@ test('forged, tampered, re-addressed or nameless messages are dropped', async ()
   assert.equal(r.read, 6);
   assert.deepEqual(await bob.chat.conversations(), []);
   void alice;
+});
+
+test('a long run of rows the engine could not read ({id, message: null}) does not stall the inbox', async () => {
+  const net = network();
+  const now = () => 1764950000000;
+  const A = `${'a1'.repeat(32)}00`;
+  const B = `${'b2'.repeat(32)}01`;
+  const alice = wallet(net, { name: 'alice', pk: A, secret: 'aa'.repeat(32), now });
+  const bob = wallet(net, { name: 'bob', pk: B, secret: 'bb'.repeat(32), now });
+  const k = C.addr80(bob.addr);
+  net.inboxes.set(k, []);
+  // more junk than one read returns (engine patch 0115 answers each as {id, message: null})
+  for (let i = 0; i < 450; i++) net.inboxes.get(k).push({ id: i + 1, timestamp: 1, sender: 'ff', message: null });
+  await alice.chat.send(B, 'still here');
+  let r;
+  let polls = 0;
+  do {
+    r = await bob.chat.receive();
+    polls++;
+  } while (r.more && polls < 10);
+  assert.ok(polls >= 2 && polls < 10, `polls ${polls}`);
+  assert.deepEqual((await bob.chat.messages(A)).map((m) => m.body), ['still here']);
 });
 
 test('nothing is stored readable, and a record moved to another place does not open', async () => {

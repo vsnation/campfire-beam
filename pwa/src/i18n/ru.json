@@ -621,6 +621,7 @@
   "The dApp frame did not start.": "Фрейм dApp не запустился.",
   "The dApp reloaded or left its page, so Beam PWA closed it.": "dApp перезагрузился или ушёл со своей страницы, поэтому Beam PWA закрыл его.",
   "The dApp could not start: {reason}": "Не удалось запустить dApp: {reason}",
+  "Beam PWA refused this request: it reads the wallet's messages. Nothing was shared.": "Beam PWA отклонил этот запрос: он читает сообщения кошелька. Ничего не передано.",
   "Finance": "Финансы",
   "Games": "Игры",
   "Technology": "Технологии",

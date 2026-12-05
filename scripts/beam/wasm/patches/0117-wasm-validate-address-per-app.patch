@@ -1,0 +1,23 @@
+Campfire wasm patch 0117: validate_address tells an app is_mine only for addresses that app created.
+
+Found by the pre-release audit of the Beam PWA messenger. addr_list, edit_address and delete_address
+already keep an app to its own addresses, but validate_address answered is_mine for any address in
+the wallet. The messenger's address is public in its contract next to the person's @name, so any
+dApp could ask validate_address about it and learn that this wallet is that @name. For an app, an
+address with another app's category (or none) is now treated as unknown: is_mine false, no expiry
+check. The wallet's own screens (not an app) are unaffected.
+
+--- a/wallet/api/v6_0/v6_api_handle.cpp
++++ b/wallet/api/v6_0/v6_api_handle.cpp
+@@ -229,6 +229,11 @@
+             {
+                 addr = walletDB->getAddressByToken(data.token);
+             }
++            // Campfire wasm patch 0117: an app learns only whether an address is one of its own. The
++            // wallet's other addresses (another dApp's, the wallet's messages address, which a contract
++            // makes public) read as someone else's, so an app cannot link this wallet to them.
++            if (addr && isApp() && addr->m_category != getAppId())
++                addr.reset();
+             if (addr)
+             {
+                 isMine = addr->isOwn();

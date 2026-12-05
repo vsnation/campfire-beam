@@ -57,8 +57,8 @@ unapply_wasm_patches() {
     [[ -d "${BEAM_SRC}/.git" ]] || return 0
     local p
     for p in $(ls -r "${WASM_PATCH_DIR}"/*.patch); do
-        if (cd "$BEAM_SRC" && patch -p1 -R --dry-run -s -f < "$p" >/dev/null 2>&1); then
-            (cd "$BEAM_SRC" && patch -p1 -R -s -f < "$p") || die "could not take out $(basename "$p")"
+        if (cd "$BEAM_SRC" && patch -p1 -R --dry-run -s -f -F 0 < "$p" >/dev/null 2>&1); then
+            (cd "$BEAM_SRC" && patch -p1 -R -s -f -F 0 --no-backup-if-mismatch < "$p") || die "could not take out $(basename "$p")"
         fi
     done
 }
@@ -96,10 +96,10 @@ fetch_deps
 unapply_wasm_patches
 prepare_source
 for p in "${WASM_PATCH_DIR}"/*.patch; do
-    if (cd "$BEAM_SRC" && patch -p1 -R --dry-run -s -f < "$p" >/dev/null 2>&1); then
+    if (cd "$BEAM_SRC" && patch -p1 -R --dry-run -s -f -F 0 < "$p" >/dev/null 2>&1); then
         log "wasm patch already applied: $(basename "$p")"
     else
-        (cd "$BEAM_SRC" && patch -p1 --forward -s < "$p") || die "wasm patch failed: $(basename "$p")"
+        (cd "$BEAM_SRC" && patch -p1 --forward -s -F 0 --no-backup-if-mismatch < "$p") || die "wasm patch failed: $(basename "$p")"
         log "applied wasm patch $(basename "$p")"
     fi
 done

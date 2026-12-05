@@ -1,0 +1,136 @@
+Campfire wasm patch 0116: the messages key ("pwa-chat." key material) only for the wallet's own app.
+
+Found by the pre-release audit of the Beam PWA messenger. Its key is derived from key material
+"pwa-chat.user" + contract id. Any app shader at privilege 0, so any dApp, could run Env::DerivePk
+on it, look the key up in the chat contract and learn this wallet's public @name, linking the wallet
+to it. The same material could be named in a kernel signature request or a secure channel. The
+web wallet's JavaScript refused dApp transactions signed with it (pwa/src/lib/dapps/policy.js), but
+deriving the public key needed no transaction.
+
+ProcessorManager gets a virtual CheckKeyMaterial, called at every site where an app shader derives a
+key from key material (DerivePk/get_Pk, get_PkEx, get_BlindSk, GenerateKernel signatures, multisig,
+Comm channels). ManagerStdInWallet refuses material starting "pwa-chat." at privilege 0. The wallet
+runs its messages' contract calls on its own app at privilege 1 (pwa/src/lib/chat.js chatFor ->
+privilegedApp), which patch 0112 keeps out of every dApp's reach.
+
+Not covered here, guarded in the web wallet's JavaScript instead: sign_message (the API hashes the
+caller's key material itself) and process_invoke_data (the client hands over already-hashed key ids).
+pwa/src/lib/dapps/policy.js refuses both for the messages keys by exact hash (RESERVED_KEYS); a new
+chat contract id needs new entries there.
+
+--- a/bvm/bvm2.h
++++ b/bvm/bvm2.h
+@@ -527,6 +527,10 @@
+ 		const std::string* FindArg(const char*);
+ 
+ 		static void DeriveKeyPreimage(ECC::Hash::Value&, const Blob&);
++		// Campfire wasm patch 0116: every key an app derives, signs with, or opens a channel with goes
++		// through CheckKeyMaterial first, so a wallet can keep some key material to its own apps.
++		virtual void CheckKeyMaterial(const Blob&) {}
++		void DeriveKeyPreimageChecked(ECC::Hash::Value& hv, const Blob& b) { CheckKeyMaterial(b); DeriveKeyPreimage(hv, b); }
+ 		void DerivePkInternal(ECC::Point::Native&, const Blob&);
+ 		void get_DH_Internal(uint32_t res, const ECC::Hash::Value&, uint32_t gen);
+ 
+--- a/bvm/bvm2.cpp
++++ b/bvm/bvm2.cpp
+@@ -2911,7 +2911,7 @@
+ 	void ProcessorManager::DerivePkInternal(ECC::Point::Native& res, const Blob& b)
+ 	{
+ 		ECC::Hash::Value hv;
+-		DeriveKeyPreimage(hv, b);
++		DeriveKeyPreimageChecked(hv, b);
+ 
+ 		Exc::Test(m_pPKdf != nullptr);
+ 		m_pPKdf->DerivePKeyG(res, hv);
+@@ -2948,13 +2948,13 @@
+ 	BVM_METHOD(get_PkEx)
+ 	{
+ 		ECC::Hash::Value hv;
+-		DeriveKeyPreimage(hv, Blob(get_AddrR(pID, nID), nID));
++		DeriveKeyPreimageChecked(hv, Blob(get_AddrR(pID, nID), nID));
+ 		get_DH_Internal(res, hv, gen);
+ 	}
+ 	BVM_METHOD_HOST(get_PkEx)
+ 	{
+ 		ECC::Hash::Value hv;
+-		DeriveKeyPreimage(hv, Blob(pID, nID));
++		DeriveKeyPreimageChecked(hv, Blob(pID, nID));
+ 		get_DH_Internal(Secp::Point::From(res), hv, Secp::Point::From(gen));
+ 	}
+ 
+@@ -3044,7 +3044,7 @@
+ 	void ProcessorManager::get_BlindSkInternal(uint32_t iRes, uint32_t iMul, uint32_t iSlot, const Blob& b)
+ 	{
+ 		ECC::Hash::Value hv;
+-		DeriveKeyPreimage(hv, b);
++		DeriveKeyPreimageChecked(hv, b);
+ 
+ 		// careful, iRes, iMul don't have to be distinct
+ 		ECC::Scalar::Native sk;
+@@ -3339,7 +3339,7 @@
+ 			SigRequest x;
+ 			x.m_pID = Wasm::from_wasm(x_.m_pID);
+ 			x.m_nID = Wasm::from_wasm(x_.m_nID);
+-			DeriveKeyPreimage(v.m_vSig.emplace_back(), Blob(get_AddrR(x.m_pID, x.m_nID), x.m_nID));
++			DeriveKeyPreimageChecked(v.m_vSig.emplace_back(), Blob(get_AddrR(x.m_pID, x.m_nID), x.m_nID));
+ 		}
+ 
+ 	}
+@@ -3355,7 +3355,7 @@
+ 		for (uint32_t i = 0; i < nSig; i++)
+ 		{
+ 			const auto& x = pSig[i];
+-			DeriveKeyPreimage(v.m_vSig.emplace_back(), Blob(x.m_pID, x.m_nID));
++			DeriveKeyPreimageChecked(v.m_vSig.emplace_back(), Blob(x.m_pID, x.m_nID));
+ 		}
+ 	}
+ 
+@@ -3530,7 +3530,7 @@
+ 		m_InvokeData.m_IsSender = !!bIsSender;
+ 		m_InvokeData.m_vPeers.assign(pPeers, pPeers + nPeers);
+ 
+-		DeriveKeyPreimage(m_InvokeData.m_hvKey, Blob(pID, nID));
++		DeriveKeyPreimageChecked(m_InvokeData.m_hvKey, Blob(pID, nID));
+ 
+ 		Exc::Test(nIsMultisigned <= m_InvokeData.m_vec.size());
+ 		for (uint32_t i = 0; i < nIsMultisigned; i++)
+@@ -3636,7 +3636,7 @@
+ 			if (nID)
+ 			{
+ 				ECC::Hash::Value hv;
+-				DeriveKeyPreimage(hv, Blob(pID, nID));
++				DeriveKeyPreimageChecked(hv, Blob(pID, nID));
+ 
+ 				Comm::Channel::Ptr pCh;
+ 				Comm_CreateListener(pCh, hv);
+--- a/wallet/core/contracts/shaders_manager.h
++++ b/wallet/core/contracts/shaders_manager.h
+@@ -28,6 +28,11 @@
+ 
+         void set_Privilege(uint32_t);
+ 
++        // Campfire wasm patch 0116: key material starting "pwa-chat." is Beam PWA's messages key, used
++        // only by the wallet's own app at privilege 1. An app at privilege 0 (every dApp) cannot derive
++        // it, sign a kernel with it, or open a channel with it.
++        void CheckKeyMaterial(const Blob&) override;
++
+         bvm2::ContractInvokeData get_InvokeData();
+ 
+     protected:
+--- a/wallet/core/contracts/shaders_manager.cpp
++++ b/wallet/core/contracts/shaders_manager.cpp
+@@ -28,6 +28,14 @@
+             beam::utoa(m_sz + _countof(SLOT_PREFIX_NAME) - 1, iSlot);
+         }
+     };
++
++    void ManagerStdInWallet::CheckKeyMaterial(const Blob& b)
++    {
++        static const char kReserved[] = "pwa-chat.";
++        const uint32_t n = sizeof(kReserved) - 1;
++        if (!m_Privilege && b.n >= n && !memcmp(b.p, kReserved, n))
++            Exc::Fail("key material reserved for the wallet's messages");
++    }
+ 
+     ManagerStdInWallet::ManagerStdInWallet(Wallet& wallet)
+         :m_Wallet(wallet)

@@ -3324,6 +3324,11 @@
       "reason"
     ]
   },
+  "Beam PWA refused this request: it reads the wallet's messages. Nothing was shared.": {
+    "where": [
+      "lib/dapps/session.js"
+    ]
+  },
   "Finance": {
     "where": [
       "lib/dapps/store.js"
