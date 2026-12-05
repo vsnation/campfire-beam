@@ -797,8 +797,9 @@ test('nothing is stored readable, and a record moved to another place does not o
   const alice = wallet(net, { name: 'alice', pk: A, secret: 'aa'.repeat(32), now });
   wallet(net, { name: 'bob', pk: B, secret: 'bb'.repeat(32), now });
   await alice.chat.send(B, 'the secret word is pelican');
-  const dump = JSON.stringify([...alice.kv.m]);
-  assert.ok(!dump.includes('pelican'));
+  // Everything but the sealed bytes (random base64 holds any short word by chance: "bob" in ~2% of runs).
+  const dump = JSON.stringify([...alice.kv.m].map(([k, v]) => [k, v && typeof v === 'object' ? { ...v, ct: undefined, iv: undefined } : v]));
+  assert.ok(!JSON.stringify([...alice.kv.m]).includes('pelican'));
   assert.ok(!dump.includes('bob'));
   assert.ok(!dump.includes(B.slice(0, 20)), 'who the conversation is with is not stored readable, not even as a key name');
   // the same wallet with another password: refused, nothing overwritten

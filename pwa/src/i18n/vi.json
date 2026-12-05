@@ -1610,6 +1610,7 @@
   "It lists amounts, addresses and comments: anyone who has the file can read them. It is made on this device and goes only where you save it.": "Tệp liệt kê số tiền, địa chỉ và ghi chú: bất kỳ ai có tệp đều đọc được. Tệp được tạo trên thiết bị này và chỉ đi đến nơi bạn lưu.",
   "You paid": "Bạn đã trả",
   "You got": "Bạn đã nhận",
+  "Locked for good in the messages contract": "Bị khóa vĩnh viễn trong hợp đồng tin nhắn",
   "{n} payments in {file}.": {
     "other": "{n} khoản thanh toán trong {file}."
   },

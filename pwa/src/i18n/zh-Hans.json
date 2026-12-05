@@ -1610,6 +1610,7 @@
   "It lists amounts, addresses and comments: anyone who has the file can read them. It is made on this device and goes only where you save it.": "其中列有金额、地址和备注：任何拿到这个文件的人都能读到。它在本设备上生成，只会保存到你选择的地方。",
   "You paid": "你支付了",
   "You got": "你得到了",
+  "Locked for good in the messages contract": "永久锁定在消息合约中",
   "{n} payments in {file}.": {
     "other": "{file} 中有 {n} 笔转账。"
   },

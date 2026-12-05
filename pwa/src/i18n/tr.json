@@ -1672,6 +1672,7 @@
   "It lists amounts, addresses and comments: anyone who has the file can read them. It is made on this device and goes only where you save it.": "Tutarları, adresleri ve notları listeler: dosyaya sahip olan herkes bunları okuyabilir. Bu cihazda oluşturulur ve yalnızca kaydettiğiniz yere gider.",
   "You paid": "Ödediğiniz",
   "You got": "Aldığınız",
+  "Locked for good in the messages contract": "Mesaj sözleşmesinde kalıcı olarak kilitli",
   "{n} payments in {file}.": {
     "one": "{file} içinde {n} ödeme.",
     "other": "{file} içinde {n} ödeme."

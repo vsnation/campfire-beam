@@ -16,12 +16,15 @@
 // every wait unlocks it again. Run with CAMPFIRE_IGNORE_NODE_CERTS=1 when BEAM's node certificates lapsed.
 import { execFileSync } from 'node:child_process';
 import { join } from 'node:path';
+import { mkdtempSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { homedir } from 'node:os';
 import { startServer, launch, recordedPage, shot, waitScreen, sleep } from './harness.mjs';
 import { waitHome, waitSynced, createWallet, unlockWithPassword } from './flows.mjs';
 import { tid, log, funderWords, restoreFunder, total, keepThrowaway, readEnv } from './live_common.mjs';
 
 const PORT = Number(process.env.LIVE_PORT || 8871);
+const PHOTO_DIR = mkdtempSync(join(tmpdir(), 'live-chat-'));
 const NAME_FEE = 5100000n; // 0.051 BEAM: three calls (lib/chat.js REGISTER_NETWORK_FEE)
 const MOVE_FEE = 2050000n; // 0.0205 BEAM: one call (lib/chat.js UPDATE_NETWORK_FEE)
 const NAME_MAX_PAY = 1020000000n; // refuse any name dearer than 10.2 BEAM
@@ -41,8 +44,8 @@ const env = readEnv(join(homedir(), '.config', 'campfire-beam', 'test_wallets.en
 const wordsB = (env.CHATB_WALLET_SEED || '').split(/\s+/).filter(Boolean);
 
 const srv = await startServer({ port: PORT });
-const browser = await launch();
-const ctx = () => browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, locale: 'en-GB' });
+const browser = await launch({ fakeMic: true });
+const ctx = () => browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, locale: 'en-GB', permissions: ['microphone'] });
 const { page: A } = await recordedPage(await ctx(), { label: 'A' });
 const { page: B } = await recordedPage(await ctx(), { label: 'B' });
 const PW = new Map([[A, pwA], [B, pwB]]);
@@ -285,6 +288,123 @@ try {
   await sendText(A, 'Great, works both ways ✅');
   await sleep(2000);
   await shot(A, 'live-chat-A-07-thread');
+
+  // ---------------------------------------------------------------- replies, formatting, a photo, voice, a poll, a tip
+  if (process.env.LIVE_RICH !== '0') {
+    // A is in the chat with B (from above). Formatting, then a photo.
+    await sendText(A, 'This is **bold**, _italic_ and `code`');
+    const jpg = join(PHOTO_DIR, 'photo.jpg');
+    await A.evaluate(async () => {
+      const c = document.createElement('canvas');
+      c.width = 2400;
+      c.height = 1600;
+      const g = c.getContext('2d');
+      const grad = g.createLinearGradient(0, 0, 2400, 1600);
+      grad.addColorStop(0, '#25c2a0');
+      grad.addColorStop(1, '#0a0e17');
+      g.fillStyle = grad;
+      g.fillRect(0, 0, 2400, 1600);
+      for (let i = 0; i < 400; i++) {
+        g.fillStyle = `hsl(${(i * 37) % 360} 70% 60%)`;
+        g.beginPath();
+        g.arc((i * 97) % 2400, (i * 53) % 1600, 10 + (i % 40), 0, 7);
+        g.fill();
+      }
+      const b = await new Promise((r) => c.toBlob(r, 'image/jpeg', 0.95));
+      window.__testPhoto = new Uint8Array(await b.arrayBuffer());
+    });
+    const photo = Buffer.from(await A.evaluate(() => Array.from(window.__testPhoto)));
+    writeFileSync(jpg, photo);
+    log(`A: a ${photo.length}-byte 2400x1600 photo`);
+    await A.click(tid('chat-attach'));
+    const [chooser] = await Promise.all([A.waitForEvent('filechooser'), A.click(tid('chat-attach-photo'))]);
+    await chooser.setFiles(jpg);
+    await A.waitForFunction(() => [...document.querySelectorAll('[data-testid="chat-msg"][data-dir="out"]')].some((m) => m.querySelector('[data-testid="chat-photo"]') && ['sent'].includes(m.dataset.state)), null, { timeout: 10 * 60000 });
+    log('A: photo sent');
+    // voice (Chrome's test microphone), 3 seconds
+    await A.click(tid('chat-mic'));
+    await A.waitForSelector(tid('chat-recording'));
+    await sleep(3000);
+    await A.click(tid('chat-rec-send'));
+    await A.waitForFunction(() => [...document.querySelectorAll('[data-testid="chat-msg"][data-dir="out"]')].some((m) => m.querySelector('[data-testid="chat-voice"]') && m.dataset.state === 'sent'), null, { timeout: 10 * 60000 });
+    log('A: voice sent');
+    // a poll
+    await A.click(tid('chat-attach'));
+    await A.click(tid('chat-attach-poll'));
+    await A.fill(tid('poll-q'), 'Lunch at noon?');
+    const opts = await A.$$(tid('poll-opt'));
+    await opts[0].fill('Yes');
+    await opts[1].fill('No');
+    await A.click(tid('poll-send'));
+    await A.waitForSelector(tid('chat-poll'), { timeout: 120000 });
+    await shot(A, 'live-chat-A-20-rich-sent');
+    // B: formatting, the photo whole, the voice, the poll; B votes, reacts and replies
+    await openMessages(B);
+    await B.click(`[data-testid="chat-row"][data-name="${nameA}"]`);
+    await waitScreen(B, 'chatThread');
+    await waitIn(B, 'bold');
+    await B.waitForFunction(() => [...document.querySelectorAll('[data-testid="chat-msg"][data-dir="in"] strong')].some((s) => s.textContent === 'bold'), null, { timeout: 60000 });
+    await B.waitForFunction(() => {
+      const img = document.querySelector('[data-testid="chat-msg"][data-dir="in"] [data-testid="chat-photo"]');
+      return img && img.complete && img.naturalWidth > 0;
+    }, null, { timeout: 15 * 60000 });
+    const dims = await B.evaluate(() => { const i = document.querySelector('[data-testid="chat-photo"]'); return [i.naturalWidth, i.naturalHeight]; });
+    if (Math.max(...dims) > 1600) throw new Error(`B got a ${dims} photo: it was not made smaller`);
+    log(`B: the photo arrived whole, ${dims.join('x')}`);
+    await B.waitForSelector('[data-testid="chat-msg"][data-dir="in"] [data-testid="chat-voice"]', { timeout: 15 * 60000 });
+    log('B: the voice message arrived');
+    await B.waitForSelector(tid('chat-poll'), { timeout: 10 * 60000 });
+    await B.click(`${tid('chat-poll')} [data-testid="chat-poll-opt"]`);
+    // react to the photo (menu), reply to the formatted message (menu → Reply)
+    const photoMsg = B.locator('[data-testid="chat-msg"][data-dir="in"]', { has: B.locator(tid('chat-photo')) });
+    await photoMsg.click({ button: 'right' });
+    await B.click(`${tid('chat-react-pick')}:nth-child(2)`);
+    const boldMsg = B.locator('[data-testid="chat-msg"][data-dir="in"]', { hasText: 'italic' });
+    await boldMsg.click({ button: 'right' });
+    await B.click(tid('chat-reply'));
+    await B.waitForSelector(tid('chat-reply-bar'));
+    await sendText(B, 'Replying to your formatted one ✍️');
+    await sleep(1500);
+    await shot(B, 'live-chat-B-20-rich');
+    // A: the reaction, the vote and the reply (with its quote)
+    await openMessages(A);
+    await A.click(`[data-testid="chat-row"][data-name="${nameB}"]`);
+    await waitScreen(A, 'chatThread');
+    await waitIn(A, 'Replying to your formatted one');
+    await A.waitForSelector(tid('chat-quote'), { timeout: 60000 });
+    await A.waitForSelector(tid('chat-reacts'), { timeout: 5 * 60000 });
+    await A.waitForFunction(() => /Votes: 1/.test(document.querySelector('[data-testid="chat-poll"]')?.textContent || ''), null, { timeout: 5 * 60000 });
+    log('A: has the reply, the reaction and the vote');
+    await shot(A, 'live-chat-A-21-rich-back');
+    // a tip: "/tip 0.0001" opens the wallet's Send, filled in; nothing goes until the review is approved
+    const before = BigInt((await total(A, 0)).available);
+    const seen = await txIds(A);
+    await A.fill(tid('chat-compose'), '/tip 0.0001');
+    await A.click(tid('chat-send'));
+    await waitScreen(A, 'send');
+    if ((await A.inputValue(tid('send-amount'))) !== '0.0001') throw new Error('the tip did not fill Send');
+    if (BigInt((await total(A, 0)).available) !== before) throw new Error('something moved before approval');
+    await shot(A, 'live-chat-A-22-tip-send');
+    await A.click(tid('send-review'));
+    await waitScreen(A, 'review');
+    await shot(A, 'live-chat-A-23-tip-review');
+    await A.click(tid('confirm-send'));
+    await A.waitForSelector(tid('auth-pw'), { timeout: 20000 });
+    await A.fill(tid('auth-pw'), PW.get(A));
+    await A.click(tid('auth-submit'));
+    await waitTx(A, (t) => !seen.has(t.txId), 'A tip');
+    await openMessages(A);
+    await A.click(`[data-testid="chat-row"][data-name="${nameB}"]`);
+    await waitScreen(A, 'chatThread');
+    await A.waitForSelector(tid('chat-tip'), { timeout: 120000 });
+    log('A: the tip went through Send and its approval, and the chat shows it');
+    await openMessages(B);
+    await B.click(`[data-testid="chat-row"][data-name="${nameA}"]`);
+    await waitScreen(B, 'chatThread');
+    await B.waitForSelector(tid('chat-tip'), { timeout: 10 * 60000 });
+    await shot(B, 'live-chat-B-21-tip');
+    log('RICH PASSED');
+  }
 
   // ---------------------------------------------------------------- a group: A creates it, invites B, both write
   if (process.env.LIVE_GROUPS !== '0') {

@@ -9459,6 +9459,11 @@
       "screens/tx_status.js"
     ]
   },
+  "Locked for good in the messages contract": {
+    "where": [
+      "screens/activity.js"
+    ]
+  },
   "{n} payments in {file}.": {
     "where": [
       "screens/activity.js"

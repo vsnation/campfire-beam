@@ -1672,6 +1672,7 @@
   "It lists amounts, addresses and comments: anyone who has the file can read them. It is made on this device and goes only where you save it.": "Il liste les montants, les adresses et les commentaires : toute personne qui a le fichier peut les lire. Il est créé sur cet appareil et ne va que là où vous l'enregistrez.",
   "You paid": "Vous avez payé",
   "You got": "Vous avez obtenu",
+  "Locked for good in the messages contract": "Bloqué pour de bon dans le contrat des messages",
   "{n} payments in {file}.": {
     "one": "{n} paiement dans {file}.",
     "other": "{n} paiements dans {file}."

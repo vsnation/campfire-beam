@@ -41,8 +41,10 @@ export async function startServer({ root = 'dist', port = 8781, selftest = false
 // Suites that launch their own browser add NODE_CERTS_ARGS too; node_relay.mjs reads the same switch.
 export const NODE_CERTS_ARGS = process.env.CAMPFIRE_IGNORE_NODE_CERTS === '1' ? ['--ignore-certificate-errors'] : [];
 
-export async function launch() {
-  return chromium.launch({ executablePath: CHROME, headless: process.env.HEADED ? false : true, args: ['--disable-features=AutofillServerCommunication', ...NODE_CERTS_ARGS] });
+export async function launch({ fakeMic = false } = {}) {
+  // fakeMic: Chrome's own test microphone (a tone), allowed without a prompt, for voice messages.
+  const mic = fakeMic ? ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream'] : [];
+  return chromium.launch({ executablePath: CHROME, headless: process.env.HEADED ? false : true, args: ['--disable-features=AutofillServerCommunication', ...NODE_CERTS_ARGS, ...mic] });
 }
 
 /**

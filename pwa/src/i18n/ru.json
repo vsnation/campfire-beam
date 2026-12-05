@@ -1796,6 +1796,7 @@
   "It lists amounts, addresses and comments: anyone who has the file can read them. It is made on this device and goes only where you save it.": "В нём суммы, адреса и комментарии: их может прочитать любой, у кого есть файл. Он создаётся на этом устройстве и попадает только туда, куда вы его сохраните.",
   "You paid": "Вы заплатили",
   "You got": "Вы получили",
+  "Locked for good in the messages contract": "Навсегда заблокировано в контракте сообщений",
   "{n} payments in {file}.": {
     "one": "{n} платёж в файле {file}.",
     "few": "{n} платежа в файле {file}.",

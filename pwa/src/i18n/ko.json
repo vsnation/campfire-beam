@@ -1610,6 +1610,7 @@
   "It lists amounts, addresses and comments: anyone who has the file can read them. It is made on this device and goes only where you save it.": "금액, 주소, 메모가 들어 있어서 파일을 가진 사람은 누구나 읽을 수 있어요. 이 기기에서 만들어지며, 저장한 곳에만 있어요.",
   "You paid": "지불한 금액",
   "You got": "받은 금액",
+  "Locked for good in the messages contract": "메시지 컨트랙트에 영구히 잠김",
   "{n} payments in {file}.": {
     "other": "{file}에 송금 {n}건."
   },
