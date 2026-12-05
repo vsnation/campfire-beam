@@ -494,7 +494,7 @@ void Proc::TestAll()
     // the username fee: LP worth about 10 BEAM (half its value is the BEAM side of the pool)
     Amount feeLp = (Amount) ((double) t0.m_Ctl * 10e8 / (2.0 * (double) t0.m_Tok1));
     std::cout << "pool: " << t0.m_Tok1 << " BEAM groth, " << t0.m_Tok2 << " NPH groth, LP supply " << t0.m_Ctl
-        << "; fee = " << feeLp << " LP (1 BEAM worth)" << std::endl;
+        << "; fee = " << feeLp << " LP (10 BEAM worth)" << std::endl;
 
     Manager man(*this);
     man.InitMem();
@@ -510,6 +510,24 @@ void Proc::TestAll()
         man.m_Args["action"] = "deploy";
         man.m_Args["fee_lp"] = "5"; // below the minimum
         verify_test(man.Call() && man.HasError());
+
+        // deploying for another owner: the named key goes in, checked; a malformed one is refused
+        {
+            Key::IKdf::Ptr pOther;
+            ECC::SetRandom(pOther);
+            Wallet w;
+            w.Init(ContractID(), 0);
+            man.m_Args["fee_lp"] = std::to_string(feeLp);
+            man.set_ArgBlob("owner", Blob(&w.m_Pk, sizeof(w.m_Pk)));
+            verify_test(man.Call() && !man.HasError() && man.m_InvokeData.m_vec.size() == 1);
+            Method::Ctor co;
+            memcpy(&co, man.m_InvokeData.m_vec.front().m_Args.data(), sizeof(co));
+            verify_test(!memcmp(&co.m_Owner, &w.m_Pk, sizeof(w.m_Pk)));
+            man.m_InvokeData.m_vec.clear();
+            man.m_Args["owner"] = HexOf(w.m_Pk) + "0";
+            verify_test(man.Call() && man.HasError());
+            man.m_Args.erase("owner");
+        }
 
         man.m_Args["fee_lp"] = std::to_string(feeLp);
         verify_test(man.Call() && !man.HasError());

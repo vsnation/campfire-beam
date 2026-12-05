@@ -416,7 +416,7 @@ BEAM_EXPORT void Method_0()
     Env::DocGroup gr("roles");
     {
         Env::DocGroup grRole("manager");
-        { Env::DocGroup g("deploy"); Env::DocAddText("fee_lp", "Amount"); }
+        { Env::DocGroup g("deploy"); Env::DocAddText("fee_lp", "Amount"); Env::DocAddText("owner", "PubKey"); }
         { Env::DocGroup g("owner_key"); }
         { Env::DocGroup g("set_fee"); Env::DocAddText("cid", "ContractID"); Env::DocAddText("fee_lp", "Amount"); }
         { Env::DocGroup g("set_owner"); Env::DocAddText("cid", "ContractID"); Env::DocAddText("owner", "PubKey"); }
@@ -461,10 +461,20 @@ static void OnDeploy()
     if (fee < s_FeeMin || fee > s_FeeMax)
         return OnError("fee_lp out of range");
 
+    // owner: the key another wallet's owner_key reported (so a funded wallet can deploy for an owner that holds
+    // nothing yet); without it, this wallet's own owner key
     Method::Ctor arg;
-    OwnerKeyMaterial km;
-    OwnerMaterial(km);
-    Env::DerivePk(arg.m_Owner, &km, sizeof(km));
+    if (HexBytes("owner"))
+    {
+        if (!GetPk("owner", arg.m_Owner))
+            return;
+    }
+    else
+    {
+        OwnerKeyMaterial km;
+        OwnerMaterial(km);
+        Env::DerivePk(arg.m_Owner, &km, sizeof(km));
+    }
     arg.m_FeeLp = fee;
     Env::GenerateKernel(nullptr, 0, &arg, sizeof(arg), nullptr, 0, nullptr, 0, "Beam PWA chat: deploy", s_ChargeCtor);
 }
