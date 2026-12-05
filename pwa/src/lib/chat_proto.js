@@ -116,12 +116,15 @@ export function precheck(raw, { myKey, now = Date.now(), seen = () => false }) {
   return { ok: true, msg: m };
 }
 
-// Characters that change how text around them reads (direction overrides and isolates, zero-width,
-// BOM) or are invisible controls. Removed before a body is shown; a newline and a tab stay.
-// eslint-disable-next-line no-control-regex
-const HIDDEN_RE = /[\u0000-\u0008\u000b-\u001f\u007f-\u009f؜​-‏‪-‮⁠-⁤⁦-⁯﻿￹-￻]/g;
+// Characters that change how text around them reads (direction overrides and isolates, zero-width spaces,
+// BOM), invisible controls, and blank look-alikes (Hangul fillers, braille blank, soft hyphen, variation
+// selectors other than the emoji ones, tag characters). Removed before a body is shown; a newline and a tab
+// stay. Kept on purpose: U+200C/U+200D (joiners: Persian, Hindi, and emoji like 👨‍👩‍👧) and U+FE0E/U+FE0F
+// (text or emoji style). None of these can carry hidden words.
+// eslint-disable-next-line no-control-regex, no-misleading-character-class
+const HIDDEN_RE = /[\u0000-\u0008\u000b-\u001f\u007f-\u009f­͏؜ᅟᅠ឴឵᠋-᠏​‎‏‪-‮⁠-⁤⁦-⁯⠀ㅤ︀-︍﻿ﾠ￹-￻\u{e0000}-\u{e007f}]/gu;
 
-/** The text to show for a body: hidden and direction-changing characters removed. */
+/** The text to show for a body: hidden, blank-looking and direction-changing characters removed. */
 export function displayText(body) {
   return String(body).replace(HIDDEN_RE, '');
 }

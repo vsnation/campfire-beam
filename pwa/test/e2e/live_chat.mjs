@@ -83,8 +83,15 @@ async function getName(p, password, name, label) {
   await p.fill(tid('chat-name'), name);
   await p.waitForFunction(() => /is free/.test(document.querySelector('[data-testid="chat-name-status"]').textContent), null, { timeout: 180000 });
   await p.waitForFunction(() => !document.querySelector('[data-testid="chat-register"]').disabled, null, { timeout: 120000 });
-  const drawn = groth(await p.textContent(tid('chat-total')));
-  log(`${label}: ${name} is free; the screen draws −${drawn} groth`);
+  const drawn = groth(await p.textContent(tid('chat-total'))); // rounded to 0.01 BEAM
+  await p.click('details.small summary');
+  const exact = [...(await p.textContent('details.small p')).matchAll(/[0-9][0-9,]*(?:\.[0-9]{1,8})?\s*BEAM/g)].map((m) => groth(m[0]));
+  if (exact.length !== 2) throw new Error(`${label}: "Where it goes" should name 2 amounts`);
+  const [price, fee] = exact;
+  if (fee !== NAME_FEE) throw new Error(`${label}: the screen says the fee is ${fee}`);
+  const diff = price + fee - drawn;
+  if (diff > 500000n || diff < -500000n) throw new Error(`${label}: −${drawn} drawn, but ${price} + ${fee} explained`);
+  log(`${label}: ${name} is free; the screen draws −${drawn} groth, exactly ${price} + ${fee}`);
   await shot(p, `live-chat-${label}-02-free`);
   const before = BigInt((await total(p, 0)).available);
   const seen = await txIds(p);
@@ -95,7 +102,7 @@ async function getName(p, password, name, label) {
     const pay = groth(s.pay);
     if (pay > NAME_MAX_PAY) return `it pays ${s.pay}`;
     if (groth(s.fee) !== NAME_FEE) return `fee ${s.fee}`;
-    if (pay + NAME_FEE !== drawn) return `pays ${s.pay} + ${s.fee}, the screen drew ${drawn}`;
+    if (pay !== price) return `pays ${s.pay}, the screen said ${price}`;
     return null;
   });
   const tx = await waitTx(p, (t) => !seen.has(t.txId), `${label} name`, 25 * 60000);

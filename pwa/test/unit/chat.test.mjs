@@ -141,6 +141,10 @@ function wallet(net, { name, pk, secret, now }) {
       const p = Object.fromEntries(a.split(',').map((kv2) => kv2.split('=')));
       if (p.action === 'me') return { pk, key_material: KM, ...(net.profiles.get(pk) ? { profile: net.profiles.get(pk) } : {}) };
       if (p.action === 'whois_pk') return net.profiles.get(p.pk) ? { found: 1, profile: net.profiles.get(p.pk) } : { found: 0 };
+      if (p.action === 'view_names') {
+        net.namesReads = (net.namesReads || 0) + 1;
+        return { names: [...net.profiles.values()] };
+      }
       if (p.action === 'view_name') {
         const pr = [...net.profiles.values()].find((x) => x.name === p.name);
         return pr ? { taken: 1, profile: pr } : { taken: 0, lookalike: 0 };
@@ -202,10 +206,85 @@ test('a message goes out signed, arrives, is shown once, and is marked delivered
   const rows = net.inboxes.get(C.addr80(bob.addr));
   rows.push({ ...rows[0], id: rows.length + 1 });
   assert.equal((await bob.chat.receive()).added.length, 0);
-  // alice gets the delivery note
+  // bob has never written to alice: reading alone sends no delivery note
+  clock += 1000;
+  await alice.chat.receive();
+  assert.equal((await alice.chat.messages(B))[0].state, 'sent');
+  // bob opens the chat: now alice gets the note
+  await bob.chat.markRead(A);
   clock += 1000;
   await alice.chat.receive();
   assert.equal((await alice.chat.messages(B))[0].state, 'delivered');
+  // once bob has written back, alice's next message is acknowledged on arrival
+  await bob.chat.send(A, 'hi alice');
+  await alice.chat.receive();
+  await alice.chat.send(B, 'second');
+  clock += 1000;
+  await bob.chat.receive();
+  await alice.chat.receive();
+  assert.equal((await alice.chat.messages(B)).find((m) => m.body === 'second').state, 'delivered');
+});
+
+test('a blocked sender is dropped unread and gets no delivery note; unblocking lets later messages in', async () => {
+  const net = network();
+  let clock = 1764950000000;
+  const now = () => clock;
+  const A = `${'a1'.repeat(32)}00`;
+  const B = `${'b2'.repeat(32)}01`;
+  const alice = wallet(net, { name: 'alice', pk: A, secret: 'aa'.repeat(32), now });
+  const bob = wallet(net, { name: 'bob', pk: B, secret: 'bb'.repeat(32), now });
+  await bob.chat.block(A);
+  assert.equal(await bob.chat.isBlocked(A), true);
+  await alice.chat.send(B, 'spam');
+  clock += 1000;
+  assert.equal((await bob.chat.receive()).added.length, 0);
+  assert.deepEqual(await bob.chat.messages(A), []);
+  await bob.chat.unblock(A);
+  await alice.chat.send(B, 'sorry');
+  clock += 1000;
+  assert.deepEqual((await bob.chat.receive()).added.map((x) => x.pk), [A]);
+  assert.deepEqual((await bob.chat.messages(A)).map((m) => m.body), ['sorry']);
+});
+
+test('messages from keys without a name cost one names read per poll, not one per message', async () => {
+  const net = network();
+  let clock = 1764950000000;
+  const now = () => clock;
+  const A = `${'a1'.repeat(32)}00`;
+  const B = `${'b2'.repeat(32)}01`;
+  const alice = wallet(net, { name: 'alice', pk: A, secret: 'aa'.repeat(32), now });
+  const bob = wallet(net, { name: 'bob', pk: B, secret: 'bb'.repeat(32), now });
+  await alice.chat.send(B, 'one');
+  // alice loses her name: everything she sent now comes from a key that holds none
+  net.profiles.delete(A);
+  for (let i = 0; i < 30; i++) {
+    const rows = net.inboxes.get(C.addr80(bob.addr));
+    rows.push({ ...rows[0], id: rows.length + 1 });
+  }
+  const before = net.namesReads || 0;
+  clock += 1000;
+  const got = await bob.chat.receive();
+  assert.equal(got.added.length, 0);
+  assert.ok((net.namesReads || 0) - before <= 2, `names read ${(net.namesReads || 0) - before} times`);
+  // and the position moved past all of them
+  assert.equal((await bob.chat.receive()).read, 0);
+});
+
+test('history keeps the order messages arrived in, whatever time a sender wrote on them', async () => {
+  const net = network();
+  let clock = 1764950000000;
+  const now = () => clock;
+  const A = `${'a1'.repeat(32)}00`;
+  const B = `${'b2'.repeat(32)}01`;
+  const alice = wallet(net, { name: 'alice', pk: A, secret: 'aa'.repeat(32), now });
+  const bob = wallet(net, { name: 'bob', pk: B, secret: 'bb'.repeat(32), now });
+  await bob.chat.send(A, 'question?');
+  await alice.chat.receive();
+  clock -= 60 * 60000; // alice's clock says an hour earlier
+  await alice.chat.send(B, 'answer');
+  clock += 60 * 60000 + 1000;
+  await bob.chat.receive();
+  assert.deepEqual((await bob.chat.messages(A)).map((m) => [m.dir, m.body]), [['out', 'question?'], ['in', 'answer']]);
 });
 
 test('forged, tampered, re-addressed or nameless messages are dropped', async () => {

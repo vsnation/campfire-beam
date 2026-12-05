@@ -33,6 +33,7 @@ export const MESSAGES_MAX = 1000;
 export const CONVERSATIONS_MAX = 500;
 /** Received ids remembered, so a message is shown once (older than MAX_AGE_MS are refused anyway). */
 export const SEEN_MAX = 50000;
+export const BLOCKED_MAX = 5000;
 
 const STATES = new Set(['sending', 'sent', 'delivered', 'failed']);
 
@@ -55,7 +56,7 @@ export const chatKeys = (walletId) => {
 const aad = (h, rec) => enc.encode(JSON.stringify([h.v, h.kind, h.walletId, h.kdf, h.iterations || 0, h.salt, rec]));
 
 function emptyIndex() {
-  return { lastId: 0, address: null, seen: {}, convs: {} };
+  return { lastId: 0, address: null, seen: {}, convs: {}, blocked: {} };
 }
 
 function cleanMsg(m) {
@@ -63,6 +64,7 @@ function cleanMsg(m) {
   if (!Number.isSafeInteger(m.ts) || typeof m.body !== 'string') return null;
   const out = { id: m.id, dir: m.dir, ts: m.ts, body: m.body };
   if (m.dir === 'out') out.state = STATES.has(m.state) ? m.state : 'sent';
+  if (m.dir === 'in' && m.acked === true) out.acked = true;
   return out;
 }
 
@@ -72,6 +74,8 @@ function cleanIndex(x) {
   out.lastId = Number.isSafeInteger(x.lastId) && x.lastId >= 0 ? x.lastId : 0;
   out.address = typeof x.address === 'string' && /^[0-9a-f]{1,80}$/.test(x.address) ? x.address : null;
   if (x.seen && typeof x.seen === 'object') for (const [k, v] of Object.entries(x.seen)) if (Number.isSafeInteger(v)) out.seen[k] = v;
+  // People this wallet blocked: key -> when. Their messages are dropped unread and get no delivery note.
+  if (x.blocked && typeof x.blocked === 'object') for (const [k, v] of Object.entries(x.blocked).slice(0, BLOCKED_MAX)) if (isKey(k) && Number.isSafeInteger(v)) out.blocked[k] = v;
   if (x.convs && typeof x.convs === 'object') {
     for (const [pk, c] of Object.entries(x.convs)) {
       if (!isKey(pk) || !c || typeof c !== 'object') continue;
@@ -192,7 +196,7 @@ export class ChatVault {
   /** The index: {lastId, address, convs: {pk: {name, display, lastTs, lastText, lastDir, unread}}}. A copy. */
   async index() {
     await this.#open();
-    return structuredClone({ lastId: this.#index.lastId, address: this.#index.address, convs: this.#index.convs });
+    return structuredClone({ lastId: this.#index.lastId, address: this.#index.address, convs: this.#index.convs, blocked: this.#index.blocked });
   }
 
   /** One conversation's messages, oldest first. A copy. */

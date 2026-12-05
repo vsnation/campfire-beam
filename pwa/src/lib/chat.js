@@ -48,7 +48,16 @@ const NAME_RE = /^[a-z][a-z0-9_]*$/;
 const KEY_RE = /^[0-9a-f]{64}0[01]$/;
 const ADDR_RE = /^[0-9a-f]{1,80}$/;
 const WHOIS_TTL_MS = 5 * 60 * 1000;
+// "Nobody has this key" is kept briefly: a name registered a moment ago must not stay invisible.
+const WHOIS_MISS_TTL_MS = 30 * 1000;
+const WHOIS_MAX = 2000;
+// Who holds a name, read whole (view_names) at most this often, and once more per read when a sender is new.
+const DIRECTORY_TTL_MS = 60 * 1000;
+// A name has cost about 10 BEAM; a quote far above that (the owner may raise the fee) is refused, not shown.
+export const PRICE_CEILING = 2500000000n; // 25 BEAM
 const READ_BATCH = 200;
+// At most this many delivery notes per read: each costs this device a proof of work.
+const ACKS_MAX = 20;
 
 const ARGS_REGISTER = 33 + 40 + NAME_MAX + DISPLAY_MAX_BYTES + 8;
 const ARGS_UPDATE = 33 + 40 + DISPLAY_MAX_BYTES;
@@ -131,6 +140,7 @@ export const chatArgs = Object.freeze({
   viewParams: () => join('view_params'),
   viewName: (name) => join('view_name', { name }),
   whoisPk: (pk) => join('whois_pk', { pk }),
+  viewNames: () => join('view_names'),
   register: ({ name, display, addr, predict = false }) => join('register', { name, ...(display ? { display: toHex(utf8(display)) } : {}), addr: addr80(addr), ...(predict ? { predict: 1 } : {}) }),
   updateProfile: ({ display, addr }) => join('update_profile', { ...(display ? { display: toHex(utf8(display)) } : {}), addr: addr80(addr) }),
 });
@@ -160,6 +170,7 @@ export function parsePlan(out) {
   const plan = { nphBuy: big(f.nph_buy, 'nph_buy'), beamTrade: big(f.beam_trade, 'beam_trade'), beamAdd: big(f.beam_add, 'beam_add'), lp: big(f.lp, 'lp'), lpAid: Number(f.lp_aid), feeLp: big(out.fee_lp, 'fee_lp') };
   const total = big(f.beam_total, 'beam_total');
   if (plan.lpAid !== LP_AID || total !== plan.beamTrade + plan.beamAdd || !plan.nphBuy || !plan.beamTrade || !plan.beamAdd || plan.lp < plan.feeLp || !plan.feeLp) throw new ChatError('unexpected', t('The messages contract answered something unreadable.'), { detail: 'plan' });
+  if (total > PRICE_CEILING) throw new ChatError('priceHigh', t('Names cost far more than usual right now, so this wallet will not pay it. Nothing was sent.'));
   plan.beamTotal = total;
   plan.networkFee = REGISTER_NETWORK_FEE;
   return plan;
@@ -200,6 +211,7 @@ export function checkRegisterTx(raw, { pk, keyHash, addr, name, display, plan })
     builtWrong(`cannot read: ${e.message}`); // i18n-ignore: builtWrong() detail for logs, never shown
   }
   if (d.entries.length !== 3) builtWrong(`${d.entries.length} calls`); // i18n-ignore: builtWrong() detail for logs, never shown
+  if (d.appShader != null || d.spendMax != null) builtWrong('an app body or a spend limit'); // i18n-ignore: builtWrong() detail for logs, never shown
   const [trade, add, reg] = d.entries;
   entryIs(trade, { cid: AMM_CID, method: AMM_METHOD.trade, charge: 0, comment: CHAT_KERNEL.trade, sigs: [] });
   entryIs(add, { cid: AMM_CID, method: AMM_METHOD.addLiquidity, charge: 0, comment: CHAT_KERNEL.add, sigs: [] });
@@ -231,6 +243,7 @@ export function checkUpdateTx(raw, { pk, keyHash, addr, display }) {
     builtWrong(`cannot read: ${e.message}`); // i18n-ignore: builtWrong() detail for logs, never shown
   }
   if (d.entries.length !== 1) builtWrong(`${d.entries.length} calls`); // i18n-ignore: builtWrong() detail for logs, never shown
+  if (d.appShader != null || d.spendMax != null) builtWrong('an app body or a spend limit'); // i18n-ignore: builtWrong() detail for logs, never shown
   const e = d.entries[0];
   entryIs(e, { cid: CHAT_CID, method: CHAT_METHOD.updateProfile, charge: CHAT_CHARGE.updateProfile, comment: CHAT_KERNEL.updateProfile, sigs: [keyHash] });
   if (!bytesEqual(e.args, concat(fromHex(pk), fromHex(addr80(addr)), textBytes(display || '', DISPLAY_MAX_BYTES)))) builtWrong('profile arguments'); // i18n-ignore: builtWrong() detail for logs, never shown
@@ -297,11 +310,30 @@ export function createChat(deps) {
     if (!KEY_RE.test(pk)) return null;
     const c = whois.get(pk);
     if (!fresh && c && now() - c.at < WHOIS_TTL_MS) return c.profile;
+    if (c && !c.profile && !fresh && now() - c.at < WHOIS_MISS_TTL_MS) return null;
     const out = await deps.view(chatArgs.whoisPk(pk));
     const profile = out && Number(out.found) === 1 ? parseProfile(out.profile) : null;
     const checked = profile && profile.pk === pk ? profile : null;
+    if (whois.size >= WHOIS_MAX) whois.clear();
     whois.set(pk, { profile: checked, at: now() });
     return checked;
+  }
+
+  // Every key that holds a name now, read in one view. A message from a key not in it is dropped without
+  // asking the contract, so a flood from made-up keys costs one read per poll, not one per message.
+  let dir = null;
+  async function directory(fresh = false) {
+    if (dir && !fresh && now() - dir.at < DIRECTORY_TTL_MS) return dir.byPk;
+    const out = await deps.view(chatArgs.viewNames());
+    if (!out || !Array.isArray(out.names)) throw new ChatError('unexpected', t('The messages contract answered something unreadable.'), { detail: 'names' }); // i18n-ignore: a detail for logs, never shown
+    const byPk = new Map();
+    for (const raw of out.names) {
+      const p = parseProfile(raw);
+      if (p) byPk.set(p.pk, p);
+    }
+    dir = { byPk, at: now() };
+    for (const [pk, p] of byPk) whois.set(pk, { profile: p, at: dir.at });
+    return byPk;
   }
 
   /** {ok} when `addr` is this wallet's own, unexpired address. */
@@ -312,6 +344,12 @@ export function createChat(deps) {
     } catch {
       return false;
     }
+  }
+
+  async function forgetAddress(addr) {
+    await (await deps.vault()).change((tx) => {
+      if (tx.index.address === addr) tx.index.address = null;
+    });
   }
 
   /** The address messages arrive at: the saved one if it is still this wallet's, else a new one that never expires. */
@@ -405,7 +443,10 @@ export function createChat(deps) {
           meCache = null;
           return { txId, name, plan, built };
         } catch (e) {
-          throw thrown || e;
+          const err = thrown || e;
+          // Someone took this address first (it shows in a pending registration): the next try makes a new one.
+          if (err && err.code === 'addrUsed') await forgetAddress(addr);
+          throw err;
         }
       });
     },
@@ -434,8 +475,9 @@ export function createChat(deps) {
         try {
           const txId = await deps.transact(a, {
             intent: { action: 'chatMove', name: `@${m.profile.name}` },
-            inspect: async (raw) => {
+            inspect: async (raw, output) => {
               try {
+                if (output && output.error) errorOf(output.error);
                 built = checkUpdateTx(raw, { pk: m.pk, keyHash: m.keyHash, addr, display });
               } catch (e) {
                 thrown = e;
@@ -448,27 +490,68 @@ export function createChat(deps) {
           meCache = null;
           return { txId };
         } catch (e) {
-          throw thrown || e;
+          const err = thrown || e;
+          if (err && err.code === 'addrUsed') await forgetAddress(addr);
+          throw err;
         }
       });
     },
 
-    /** Conversations, most recent first: [{pk, name, display, lastTs, lastText, lastDir, unread}]. */
+    /**
+     * Conversations, most recent first: [{pk, name, display, lastTs, lastText, lastDir, unread, blocked}].
+     * The name is the one the key holds now (null when it holds none), not the one stored with the chat.
+     */
     async conversations() {
       const idx = await (await deps.vault()).index();
+      const names = await directory().catch(() => null);
       return Object.entries(idx.convs)
-        .map(([pk, c]) => ({ pk, ...c }))
+        .map(([pk, c]) => {
+          const p = names ? names.get(pk) || null : null;
+          return { pk, ...c, name: names ? (p && p.name) || null : c.name, display: p ? p.display : c.display, blocked: Boolean(idx.blocked[pk]) };
+        })
         .sort((a, b) => b.lastTs - a.lastTs);
+    },
+
+    /** Blocks the holder of `pk`: their messages are dropped unread, with no delivery note. */
+    async block(pk) {
+      if (!KEY_RE.test(pk)) return;
+      await (await deps.vault()).change((tx) => {
+        tx.index.blocked[pk] = now();
+      });
+    },
+
+    async unblock(pk) {
+      await (await deps.vault()).change((tx) => {
+        delete tx.index.blocked[pk];
+      });
+    },
+
+    async isBlocked(pk) {
+      return Boolean((await (await deps.vault()).index()).blocked[pk]);
     },
 
     async messages(pk) {
       return (await deps.vault()).messages(pk);
     },
 
+    /** The chat was opened: no longer unread, and the messages in it not yet answered get their delivery notes. */
     async markRead(pk) {
-      await (await deps.vault()).change((tx) => {
-        if (tx.index.convs[pk]) tx.index.convs[pk].unread = 0;
+      const ids = [];
+      await (await deps.vault()).change(async (tx) => {
+        if (!tx.index.convs[pk]) return;
+        tx.index.convs[pk].unread = 0;
+        if (tx.index.blocked[pk]) return;
+        for (const x of (await tx.conv(pk)).msgs) {
+          if (x.dir !== 'in' || x.acked || ids.length >= ACKS_MAX) continue;
+          x.acked = true;
+          ids.push(x.id);
+        }
       });
+      if (!ids.length) return;
+      const m = await me();
+      const peer = await lookupPk(pk).catch(() => null);
+      if (!peer || !m.profile) return;
+      for (const id of ids) await deliver(peer, P.draft({ cid: CHAT_CID, k: 'ack', from: m.pk, to: pk, body: id, ts: now() })).catch(() => {});
     },
 
     async deleteConversation(pk) {
@@ -525,21 +608,51 @@ export function createChat(deps) {
       const m = await me();
       if (!m.profile) return { added: [], read: 0 };
       const vault = await deps.vault();
-      const start = (await vault.index()).lastId;
+      const idx0 = await vault.index();
+      const start = idx0.lastId;
+      // Who may write: the keys that hold a name now. Without this list nothing is read, so nothing is lost.
+      let names = await directory();
+      let refreshed = false;
       const rows = await deps.call('read_messages', { after: start, count: READ_BATCH });
       if (!Array.isArray(rows)) throw new ChatError('unexpected', t('The wallet answered something unreadable.'));
       let lastId = start;
+      let stopped = false;
       const accepted = [];
       for (const row of rows) {
         const id = Number(row && row.id);
         if (!Number.isSafeInteger(id) || id <= lastId) continue;
-        lastId = id;
+        // Anything that can never be valid (unreadable, malformed, not to us, too old) is passed for good.
         const pc = P.precheck(row.message, { myKey: m.pk, now: now() });
-        if (!pc.ok) continue;
+        if (!pc.ok || idx0.blocked[pc.msg.from]) {
+          lastId = id;
+          continue;
+        }
         const msg = pc.msg;
-        const peer = await lookupPk(msg.from).catch(() => null);
-        if (!peer) continue;
-        const ok = await deps.call('verify_signature', { message: await P.signedText({ cid: CHAT_CID, ...msg }), public_key: msg.from, signature: msg.sig }).catch(() => false);
+        let peer = names.get(msg.from);
+        if (!peer && !refreshed) {
+          // A sender we have not seen: the list may be a minute old. Read it again once per poll.
+          refreshed = true;
+          try {
+            names = await directory(true);
+          } catch {
+            stopped = true;
+            break;
+          }
+          peer = names.get(msg.from);
+        }
+        if (!peer) {
+          lastId = id;
+          continue;
+        }
+        // A check that could not run is not a failed check: stop here and read this row again next time.
+        let ok;
+        try {
+          ok = await deps.call('verify_signature', { message: await P.signedText({ cid: CHAT_CID, ...msg }), public_key: msg.from, signature: msg.sig });
+        } catch {
+          stopped = true;
+          break;
+        }
+        lastId = id;
         if (ok !== true) continue;
         accepted.push({ msg, peer });
       }
@@ -553,17 +666,20 @@ export function createChat(deps) {
             // A delivery note marks one of our messages to them; anything else it names is ignored.
             if (!tx.index.convs[msg.from]) continue;
             const x = (await tx.conv(msg.from)).msgs.find((y) => y.dir === 'out' && y.id === msg.body);
-            if (x) x.state = 'delivered';
+            if (x && x.state !== 'failed') x.state = 'delivered';
             continue;
           }
           const c = await tx.conv(msg.from);
-          c.msgs.push({ id: msg.id, dir: 'in', ts: msg.ts, body: msg.body });
-          c.msgs.sort((a, b) => a.ts - b.ts);
+          // Kept in the order they arrived: a sender's clock cannot move a message above what was said before.
+          // Delivery notes go out at once only where this wallet has written too; elsewhere when the chat
+          // is opened (markRead). A stranger learns nothing about when this wallet is online, and cannot
+          // make it do proof of work just by writing to it.
+          const ackNow = c.msgs.some((y) => y.dir === 'out') && acks.length < ACKS_MAX;
+          c.msgs.push({ id: msg.id, dir: 'in', ts: Math.min(msg.ts, now()), body: msg.body, ...(ackNow ? { acked: true } : {}) });
           const cur = tx.index.convs[msg.from] || { unread: 0, lastTs: 0 };
-          const newer = msg.ts >= (cur.lastTs || 0);
-          tx.index.convs[msg.from] = { ...cur, name: peer.name, display: peer.display, unread: (cur.unread || 0) + 1, ...(newer ? { lastTs: msg.ts, lastText: msg.body.slice(0, 200), lastDir: 'in' } : {}) };
+          tx.index.convs[msg.from] = { ...cur, name: peer.name, display: peer.display, unread: (cur.unread || 0) + 1, lastTs: Math.max(cur.lastTs || 0, Math.min(msg.ts, now())), lastText: msg.body.slice(0, 200), lastDir: 'in' };
           added.push({ pk: msg.from, id: msg.id });
-          acks.push({ peer, id: msg.id });
+          if (ackNow) acks.push({ peer, id: msg.id });
         }
         tx.index.lastId = lastId;
       }, now());
@@ -571,7 +687,7 @@ export function createChat(deps) {
       for (const a of acks) {
         await deliver(a.peer, P.draft({ cid: CHAT_CID, k: 'ack', from: m.pk, to: a.peer.pk, body: a.id, ts: now() })).catch(() => {});
       }
-      return { added, read: rows.length, more: rows.length >= READ_BATCH };
+      return { added, read: rows.length, more: !stopped && rows.length >= READ_BATCH };
     },
   };
   return svc;
@@ -583,13 +699,18 @@ function errorOf(e) {
   if (/name taken/.test(s)) throw new ChatError('taken', t('This name is taken.'));
   if (/too close/.test(s)) throw new ChatError('lookalike', t('This name looks too much like one that exists.'));
   if (/already has a name/.test(s)) throw new ChatError('hasName', t('This wallet already has a name.'));
-  if (/address already used/.test(s)) throw new ChatError('unexpected', t('This address already belongs to a name.'));
+  if (/address already used/.test(s)) throw new ChatError('addrUsed', t('This address already belongs to a name. Try again: a new one will be used.'));
   throw new ChatError('unexpected', t('The messages contract refused this.'), { detail: s.slice(0, 200) });
 }
 
 // ---------------------------------------------------------------- live wiring
 
 let live = null;
+
+/** Called when the wallet locks: the people looked up and this wallet's key leave memory with it. */
+export function forgetChat() {
+  live = null;
+}
 
 /** Messages on the running wallet's own app, with the pinned shader. One per wallet session. */
 export function chatFor(session, { vault }) {

@@ -21,16 +21,17 @@ import { screen, primary, secondary, textButton, notice, openSheet, toast, focus
 import { formatAmount } from '../lib/amount.js';
 import { wallet } from '../lib/wallet.js';
 import { syncReason } from '../lib/sync.js';
-import { chatFor, cleanName, nameProblem, ChatError, NAME_MAX } from '../lib/chat.js';
+import { chatFor, forgetChat, cleanName, nameProblem, ChatError, NAME_MAX } from '../lib/chat.js';
 import { chatVaultFor } from '../lib/chat_vault.js';
 import { displayText, BODY_MAX_CHARS } from '../lib/chat_proto.js';
-import { t } from '../lib/i18n.js';
+import { t, tk, dateLocale } from '../lib/i18n.js';
 
 const POLL_MS = 5000;
 const QUOTE_DEBOUNCE_MS = 400;
 const TX_POLL_MS = 5000;
 
 export function chatOf(app) {
+  if (app.lockHooks && !app.lockHooks.has(forgetChat)) app.lockHooks.add(forgetChat);
   return chatFor(wallet.session, { vault: async () => chatVaultFor(app) });
 }
 
@@ -45,8 +46,11 @@ const at = (name) => `@${name}`;
 const beam = (g) => `${formatAmount(g, { maxDecimals: 2, minDecimals: 2 })} BEAM`;
 const beamExact = (g) => `${formatAmount(g)} BEAM`;
 
-function avatar(name) {
-  return h('span', { class: 'ico avatar', 'aria-hidden': 'true', text: (name || '?').slice(0, 2).toUpperCase() });
+/** A round badge with the name's first letter, its colour fixed by the name, so a person looks the same everywhere. */
+function avatar(name, size = '') {
+  let hash = 0;
+  for (const c of String(name || '')) hash = (hash * 31 + c.codePointAt(0)) >>> 0;
+  return h('span', { class: `avatar ${size}`, 'aria-hidden': 'true', 'data-hue': String(hash % 8), text: (name || '?').slice(0, 1).toUpperCase() });
 }
 
 /** Polls for new messages while `alive()`, paused while the page is hidden; returns stop(). */
@@ -171,8 +175,10 @@ export default function messages(app) {
         else if (r.taken) state = { kind: 'taken' };
         else if (r.lookalike) state = { kind: 'lookalike' };
         else {
-          plan = await chat.quote(name);
+          // The price is kept only if it belongs to the name on screen now: a slower, older quote is dropped.
+          const quoted = await chat.quote(name);
           if (my !== seq || !alive) return;
+          plan = quoted;
           state = { kind: 'free' };
         }
       } catch (e) {
@@ -182,13 +188,15 @@ export default function messages(app) {
       render();
     }
 
+    // A name on its way to a good one ("ab", "a_") stays quiet; one that can never become good ("1x", "a-b") says why now.
+    const stillTyping = (v) => /^[a-z][a-z0-9_]*$/.test(v) && !v.includes('__') && ['short', 'underscores'].includes(nameProblem(v));
     input.addEventListener('input', () => {
       const v = cleanName(input.value);
       if (input.value !== v) input.value = v;
       clearTimeout(timer);
       seq++;
       if (!v) state = { kind: 'idle' };
-      else if (nameProblem(v)) state = { kind: v.length < 3 ? 'idle' : 'bad' };
+      else if (nameProblem(v)) state = { kind: stillTyping(v) ? 'idle' : 'bad' };
       else {
         state = { kind: 'checking' };
         timer = setTimeout(check, QUOTE_DEBOUNCE_MS);
@@ -292,13 +300,18 @@ export default function messages(app) {
   }
 
   function convRow(c) {
-    const preview = `${c.lastDir === 'out' ? '→ ' : ''}${displayText(c.lastText).replace(/\s+/g, ' ').slice(0, 80)}`;
+    const text = displayText(c.lastText).replace(/\s+/g, ' ').slice(0, 80);
+    const unread = Math.min(c.unread || 0, 99);
     return h(
       'button',
-      { class: 'row chat-row', 'data-testid': 'chat-row', 'data-name': c.name || '', onclick: () => app.go('chatThread', { pk: c.pk }) },
+      { class: `row chat-row${unread ? ' unread' : ''}`, 'data-testid': 'chat-row', 'data-name': c.name || '', onclick: () => app.go('chatThread', { pk: c.pk }) },
       avatar(c.name),
-      h('span', { class: 'main' }, h('div', { class: 't', text: c.name ? at(c.name) : t('No name now') }), h('div', { class: 's', text: preview })),
-      c.unread ? h('span', { class: 'badge', 'data-testid': 'chat-unread', text: String(Math.min(c.unread, 99)) }) : h('span', { class: 'chev' }, icon('chevron')),
+      h(
+        'span',
+        { class: 'main' },
+        h('span', { class: 'line' }, h('span', { class: 't', text: c.name ? at(c.name) : t('No name now') }), h('span', { class: 'when', text: listTime(c.lastTs) })),
+        h('span', { class: 'line' }, h('span', { class: 's' }, c.lastDir === 'out' ? h('span', { class: 'you', text: `${t('You')}: ` }) : null, text), c.blocked ? h('span', { class: 'tag', text: t('Blocked') }) : unread ? h('span', { class: 'badge', 'data-testid': 'chat-unread', text: String(unread) }) : null),
+      ),
     );
   }
 
@@ -368,18 +381,37 @@ function openNewChat(app, chat) {
 
 // ---------------------------------------------------------------- one conversation
 
-const TICKS = { sending: '⏱', sent: '✓', delivered: '✓✓', failed: '!' };
+// Ticks as every messenger draws them: a clock while it goes, one tick sent, two delivered, ! not sent.
+const TICKS = { sending: 'clock', sent: 'check', delivered: 'checks', failed: 'alert' };
+const TICK_WORDS = { sending: tk('Sending…'), sent: tk('Sent'), delivered: tk('Delivered'), failed: tk('Not sent') };
+// Messages from one side within this long of each other sit together, one tail for the group.
+const GROUP_MS = 5 * 60000;
 
 export function chatThread(app, params = {}) {
   const chat = chatOf(app);
   const pk = params.pk;
   let alive = true;
   let peer = params.name ? { name: params.name, display: '' } : null;
+  let sentHello = false;
   const list = h('div', { class: 'chat-thread', 'data-testid': 'chat-thread', role: 'log', 'aria-live': 'polite' });
-  const titleEl = h('span', { text: peer ? at(peer.name) : '…' });
   const box = h('textarea', { class: 'input chat-input', rows: '1', maxlength: String(BODY_MAX_CHARS), placeholder: t('Message'), 'aria-label': t('Message'), 'data-testid': 'chat-compose' });
-  const sendBtn = h('button', { class: 'btn btn-primary chat-send', type: 'button', 'aria-label': t('Send'), 'data-testid': 'chat-send', disabled: true }, icon('send'));
+  const sendBtn = h('button', { class: 'chat-send', type: 'button', 'aria-label': t('Send'), 'data-testid': 'chat-send', disabled: true }, icon('plane'));
   const gone = h('div', { class: 'hidden' });
+
+  // The header: who this is, and that only the two of you read it.
+  const headAvatar = h('span', {});
+  const headName = h('span', { class: 'n' });
+  const head = h('span', { class: 'chat-head' }, headAvatar, h('span', { class: 'who' }, headName, h('span', { class: 's' }, icon('lock'), t('Only you two can read this'))));
+  function drawHead() {
+    put(headAvatar, avatar(peer && peer.name));
+    put(headName, peer ? at(peer.name) : '…');
+  }
+  drawHead();
+
+  // Drawn once per message and kept: a redraw only touches what changed, so a selection or the scroll
+  // position survives the 5-second beat.
+  const drawn = new Map(); // key -> element
+  let lastKeys = '';
 
   async function render() {
     let msgs;
@@ -389,26 +421,70 @@ export function chatThread(app, params = {}) {
       return put(list, notice('error', why(e)));
     }
     if (!alive) return;
-    const atBottom = window.innerHeight + window.scrollY >= document.body.scrollHeight - 80;
-    put(
-      list,
-      msgs.length ? null : h('p', { class: 'small center', text: t('Say hello. Only {name} can read it.', { name: peer ? at(peer.name) : '' }) }),
-      ...msgs.map((m) => bubble(m)),
-    );
+    const nearBottom = window.innerHeight + window.scrollY >= document.documentElement.scrollHeight - 120;
+    const nodes = [];
+    if (!msgs.length) nodes.push(['hello', () => helloCard()]);
+    let day = '';
+    msgs.forEach((m, i) => {
+      const d = dayLabel(m.ts);
+      if (d !== day) {
+        day = d;
+        nodes.push([`day:${d}`, () => h('div', { class: 'chat-day' }, h('span', { text: d }))]);
+      }
+      const prev = msgs[i - 1];
+      const next = msgs[i + 1];
+      const joinsPrev = prev && prev.dir === m.dir && m.ts - prev.ts < GROUP_MS && dayLabel(prev.ts) === d;
+      const joinsNext = next && next.dir === m.dir && next.ts - m.ts < GROUP_MS && dayLabel(next.ts) === d;
+      const pos = joinsPrev ? (joinsNext ? 'mid' : 'last') : joinsNext ? 'first' : 'solo';
+      nodes.push([`m:${m.id}:${m.state || ''}:${pos}`, () => bubble(m, pos)]);
+    });
+    const keys = nodes.map((n) => n[0]).join('|');
+    if (keys === lastKeys) return;
+    lastKeys = keys;
+    const els = nodes.map(([key, make]) => {
+      if (!drawn.has(key)) drawn.set(key, make());
+      return drawn.get(key);
+    });
+    const keep = new Set(nodes.map((n) => n[0]));
+    for (const k of [...drawn.keys()]) if (!keep.has(k)) drawn.delete(k);
+    // Only what is new or changed moves: unchanged messages stay where they are in the DOM.
+    els.forEach((el, i) => {
+      if (list.children[i] !== el) list.insertBefore(el, list.children[i] || null);
+    });
+    while (list.children.length > els.length) list.lastChild.remove();
     chat.markRead(pk).catch(() => {});
-    if (atBottom) window.scrollTo(0, document.body.scrollHeight);
+    if (nearBottom) scrollDown();
   }
 
-  function bubble(m) {
-    const time = new Date(m.ts).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-    const failed = m.dir === 'out' && m.state === 'failed';
+  function helloCard() {
+    const wave = h('button', { class: 'chip', type: 'button', 'data-testid': 'chat-hello', onclick: () => !sentHello && ((sentHello = true), send('👋')) }, '👋 ', t('Say hello')); // i18n-ignore: an emoji
     return h(
       'div',
-      { class: `bubble ${m.dir}${failed ? ' failed' : ''}`, 'data-testid': 'chat-msg', 'data-dir': m.dir, 'data-state': m.state || '' },
-      h('div', { class: 'text', text: displayText(m.body) }),
-      h('div', { class: 'meta' }, time, m.dir === 'out' ? h('span', { class: 'tick', title: m.state, text: ` ${TICKS[m.state] || ''}` }) : null),
-      failed ? h('button', { class: 'btn btn-text btn-small', type: 'button', onclick: () => send(m.body, m.id) }, t('Not sent. Try again')) : null,
+      { class: 'chat-hello' },
+      avatar(peer && peer.name, 'big'),
+      h('strong', { text: peer ? at(peer.name) : '' }),
+      peer && peer.display ? h('span', { class: 'small', text: displayText(peer.display) }) : null,
+      h('p', { class: 'small', text: t('Only {name} can read what you write here.', { name: peer ? at(peer.name) : '' }) }),
+      wave,
     );
+  }
+
+  function bubble(m, pos) {
+    const time = new Date(m.ts).toLocaleTimeString(dateLocale(), { hour: '2-digit', minute: '2-digit' });
+    const failed = m.dir === 'out' && m.state === 'failed';
+    const meta = h('span', { class: 'meta' }, h('span', { text: time }), m.dir === 'out' ? h('span', { class: `tick ${m.state || ''}`, title: t(TICK_WORDS[m.state] || TICK_WORDS.sent), 'aria-label': t(TICK_WORDS[m.state] || TICK_WORDS.sent) }, icon(TICKS[m.state] || 'check')) : null);
+    const text = displayText(m.body);
+    const onlyEmoji = /^\p{Extended_Pictographic}(‍?\p{Extended_Pictographic}|️|\p{Emoji_Modifier})*$/u.test(text) && [...text].length <= 6;
+    return h(
+      'div',
+      { class: `bubble ${m.dir} ${pos}${failed ? ' failed' : ''}${onlyEmoji ? ' emoji' : ''}`, 'data-testid': 'chat-msg', 'data-dir': m.dir, 'data-state': m.state || '' },
+      h('div', { class: 'text' }, text, meta),
+      failed ? h('button', { class: 'retry', type: 'button', 'data-testid': 'chat-retry', onclick: () => send(m.body, m.id) }, icon('refresh'), t('Not sent. Try again')) : null,
+    );
+  }
+
+  function scrollDown() {
+    window.scrollTo(0, document.documentElement.scrollHeight);
   }
 
   async function send(text, id = undefined) {
@@ -416,10 +492,10 @@ export function chatThread(app, params = {}) {
     if (!body) return;
     if (text == null) {
       box.value = '';
-      sendBtn.disabled = true;
+      grow();
     }
     const p = chat.send(pk, body, id ? { id } : {});
-    setTimeout(render, 50);
+    setTimeout(() => render().then(scrollDown), 50);
     try {
       await p;
     } catch (e) {
@@ -428,18 +504,22 @@ export function chatThread(app, params = {}) {
     render();
   }
 
-  box.addEventListener('input', () => {
-    sendBtn.disabled = !box.value.trim();
+  function grow() {
+    sendBtn.disabled = !box.value.trim() || box.disabled;
     box.style.height = 'auto';
-    box.style.height = `${Math.min(box.scrollHeight, 160)}px`;
-  });
+    box.style.height = `${Math.min(box.scrollHeight, 140)}px`;
+  }
+  box.addEventListener('input', grow);
   box.addEventListener('keydown', (e) => {
     if (e.key === 'Enter' && !e.shiftKey && !e.isComposing && window.matchMedia('(pointer: fine)').matches) { // i18n-ignore: a CSS media query
       e.preventDefault();
       send();
     }
   });
-  sendBtn.addEventListener('click', () => send());
+  sendBtn.addEventListener('click', () => {
+    send();
+    box.focus();
+  });
 
   chat
     .lookupPk(pk, true)
@@ -447,25 +527,102 @@ export function chatThread(app, params = {}) {
       if (!alive) return;
       if (p) {
         peer = p;
-        put(titleEl, at(p.name));
+        drawHead();
+        if (drawn.has('hello')) {
+          drawn.delete('hello');
+          lastKeys = '';
+          render();
+        }
       } else {
         // The key no longer holds a name: the history stays, nothing more can be sent.
         put(gone, notice('warn', t('This person no longer has a name, so messages cannot reach them.')));
         gone.classList.remove('hidden');
         box.disabled = true;
+        grow();
       }
     })
     .catch(() => {});
 
-  const composer = h('div', { class: 'chat-composer' }, box, sendBtn);
-  const el = screen({ title: '', back: () => app.back('messages'), cls: 'plain chat-screen' }, list, gone, composer);
-  el.querySelector('.topbar h1').replaceChildren(titleEl);
+  const composerIn = h('div', { class: 'chat-composer-in' }, box, sendBtn);
+  const composer = h('div', { class: 'chat-composer' }, composerIn);
+
+  // Blocked: their messages are dropped unread and get no delivery note; the bar says so, with the way back.
+  let blocked = false;
+  function drawBlocked() {
+    if (blocked) {
+      put(
+        composer,
+        h('div', { class: 'chat-blocked', 'data-testid': 'chat-blocked' }, h('span', { text: t('You blocked {name}.', { name: peer ? at(peer.name) : '' }) }), h('button', { class: 'btn btn-text btn-small', type: 'button', onclick: () => setBlocked(false) }, t('Unblock'))),
+      );
+    } else put(composer, composerIn);
+  }
+  async function setBlocked(on) {
+    try {
+      await (on ? chat.block(pk) : chat.unblock(pk));
+      blocked = on;
+      drawBlocked();
+    } catch (e) {
+      toast(why(e));
+    }
+  }
+  chat.isBlocked(pk).then((b) => {
+    if (!alive) return;
+    blocked = b;
+    drawBlocked();
+  }, () => {});
+
+  function openMenu() {
+    const who = peer ? at(peer.name) : '';
+    openSheet(
+      (close) => [
+        h('div', { class: 'chat-menu-head' }, avatar(peer && peer.name, 'big'), h('strong', { text: who })),
+        h(
+          'div',
+          { class: 'card list chat-menu' },
+          blocked
+            ? h('button', { class: 'row', type: 'button', 'data-testid': 'chat-unblock', onclick: () => (close(), setBlocked(false)) }, icon('check'), h('span', { class: 'main', text: t('Unblock {name}', { name: who }) }))
+            : h(
+                'button',
+                { class: 'row danger', type: 'button', 'data-testid': 'chat-block', onclick: () => (close(), setBlocked(true)) },
+                icon('close'),
+                h('span', { class: 'main' }, h('div', { class: 't', text: t('Block {name}', { name: who }) }), h('div', { class: 's', text: t('Their messages stop reaching you. They are not told.') })),
+              ),
+          h(
+            'button',
+            {
+              class: 'row danger',
+              type: 'button',
+              'data-testid': 'chat-delete',
+              onclick: async () => {
+                close();
+                try {
+                  await chat.deleteConversation(pk);
+                  app.back('messages');
+                } catch (e) {
+                  toast(why(e));
+                }
+              },
+            },
+            icon('trash'),
+            h('span', { class: 'main' }, h('div', { class: 't', text: t('Delete chat') }), h('div', { class: 's', text: t('Only from this device. {name} keeps their copy.', { name: who }) })),
+          ),
+        ),
+        textButton(t('Cancel'), close),
+      ],
+      { label: who },
+    );
+  }
+  const menuBtn = h('button', { class: 'icon-btn', type: 'button', 'aria-label': t('More'), 'data-testid': 'chat-menu', onclick: openMenu }, icon('more'));
+
+  const el = screen({ title: '', back: () => app.back('messages'), right: menuBtn, cls: 'plain chat-screen' }, list, gone, composer);
+  el.querySelector('.topbar h1').replaceChildren(head);
   const stop = poller(app, () => alive, (added) => {
     if (added.some((a) => a.pk === pk)) render();
   });
   // Ticks change when delivery notes arrive (the poller stores them): redrawn on the same beat.
   const redraw = setInterval(() => alive && render(), POLL_MS);
-  render().then(() => window.scrollTo(0, document.body.scrollHeight));
+  render().then(scrollDown);
+  if (window.matchMedia('(pointer: fine)').matches) focusSoon(box); // i18n-ignore: a CSS media query
   return {
     el,
     destroy() {
@@ -474,4 +631,28 @@ export function chatThread(app, params = {}) {
       clearInterval(redraw);
     },
   };
+}
+
+/** "Today", "Yesterday", a weekday this week, else the date. */
+function dayLabel(ts) {
+  const d = new Date(ts);
+  const today = new Date();
+  const start = (x) => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime();
+  const days = Math.round((start(today) - start(d)) / 86400000);
+  if (days === 0) return t('Today');
+  if (days === 1) return t('Yesterday');
+  if (days > 1 && days < 7) return d.toLocaleDateString(dateLocale('en-GB'), { weekday: 'long' });
+  return d.toLocaleDateString(dateLocale('en-GB'), { day: 'numeric', month: 'long', ...(d.getFullYear() === today.getFullYear() ? {} : { year: 'numeric' }) });
+}
+
+/** A chat list's time: the hour today, then "Yesterday", a short weekday, a short date. */
+function listTime(ts) {
+  if (!ts) return '';
+  const d = new Date(ts);
+  const label = dayLabel(ts);
+  if (label === t('Today')) return d.toLocaleTimeString(dateLocale(), { hour: '2-digit', minute: '2-digit' });
+  if (label === t('Yesterday')) return label;
+  const days = (Date.now() - ts) / 86400000;
+  if (days < 7) return d.toLocaleDateString(dateLocale('en-GB'), { weekday: 'short' });
+  return d.toLocaleDateString(dateLocale('en-GB'), { day: 'numeric', month: 'short' });
 }

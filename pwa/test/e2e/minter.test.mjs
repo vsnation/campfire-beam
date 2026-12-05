@@ -177,7 +177,7 @@ test('Home: Tokens at the end of the dApps line, every label whole on a 360 px p
   for (const w of [390, 375, 360]) {
     const r = await row(w);
     console.log(`# Home at ${w}: ${JSON.stringify(r)}`);
-    assert.deepEqual(r.tiles.map((t) => t.text), ['dApps', 'BEAM names', 'Airdrop codes', 'Tokens']);
+    assert.deepEqual(r.tiles.map((t) => t.text), ['dApps', 'BEAM names', 'Airdrop', 'Messages', 'Tokens']);
     assert.deepEqual(r.tiles.filter((t) => t.cut), [], `no label cut at ${w} px`);
     assert.ok(r.height <= 64, `the line is ${r.height} px`);
     if (w === 390) assert.equal(r.overflow, 0, "an empty wallet's Home still fits a 390x844 phone");

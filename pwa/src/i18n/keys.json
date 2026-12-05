@@ -2229,6 +2229,11 @@
       "lib/chat.js"
     ]
   },
+  "Names cost far more than usual right now, so this wallet will not pay it. Nothing was sent.": {
+    "where": [
+      "lib/chat.js"
+    ]
+  },
   "The price moved while this was being prepared. Nothing was sent. Look at the new price.": {
     "where": [
       "lib/chat.js"
@@ -2320,7 +2325,7 @@
       "lib/chat.js"
     ]
   },
-  "This address already belongs to a name.": {
+  "This address already belongs to a name. Try again: a new one will be used.": {
     "where": [
       "lib/chat.js"
     ]
@@ -8164,7 +8169,8 @@
     "where": [
       "lib/wallet.js",
       "screens/eth_swap_tx.js",
-      "screens/eth_tx.js"
+      "screens/eth_tx.js",
+      "screens/messages.js"
     ]
   },
   "DEX swap": {
@@ -8221,7 +8227,8 @@
   },
   "Airdrop": {
     "where": [
-      "lib/wallet.js"
+      "lib/wallet.js",
+      "screens/home.js"
     ]
   },
   "Messages name": {
@@ -12326,7 +12333,8 @@
       "screens/bridge_words.js",
       "screens/eth_swap_tx.js",
       "screens/eth_tx.js",
-      "screens/eth_ui.js"
+      "screens/eth_ui.js",
+      "screens/messages.js"
     ]
   },
   "The BEAM transaction failed": {
@@ -13508,7 +13516,8 @@
   },
   "You": {
     "where": [
-      "screens/check_proof.js"
+      "screens/check_proof.js",
+      "screens/messages.js"
     ]
   },
   "Paid to": {
@@ -15383,6 +15392,7 @@
   "More": {
     "where": [
       "screens/dapps.js",
+      "screens/messages.js",
       "screens/name_detail.js"
     ]
   },
@@ -16472,6 +16482,7 @@
     "where": [
       "screens/eth_review.js",
       "screens/eth_swap_parts.js",
+      "screens/messages.js",
       "screens/review.js"
     ]
   },
@@ -20162,6 +20173,11 @@
       "screens/messages.js"
     ]
   },
+  "Blocked": {
+    "where": [
+      "screens/messages.js"
+    ]
+  },
   "Sent. Messages arrive here once the network confirms it.": {
     "where": [
       "screens/messages.js"
@@ -20206,12 +20222,27 @@
       "name"
     ]
   },
+  "Delivered": {
+    "where": [
+      "screens/messages.js"
+    ]
+  },
   "Message": {
     "where": [
       "screens/messages.js"
     ]
   },
-  "Say hello. Only {name} can read it.": {
+  "Only you two can read this": {
+    "where": [
+      "screens/messages.js"
+    ]
+  },
+  "Say hello": {
+    "where": [
+      "screens/messages.js"
+    ]
+  },
+  "Only {name} can read what you write here.": {
     "where": [
       "screens/messages.js"
     ],
@@ -20220,6 +20251,63 @@
     ]
   },
   "Not sent. Try again": {
+    "where": [
+      "screens/messages.js"
+    ]
+  },
+  "You blocked {name}.": {
+    "where": [
+      "screens/messages.js"
+    ],
+    "placeholders": [
+      "name"
+    ]
+  },
+  "Unblock": {
+    "where": [
+      "screens/messages.js"
+    ]
+  },
+  "Unblock {name}": {
+    "where": [
+      "screens/messages.js"
+    ],
+    "placeholders": [
+      "name"
+    ]
+  },
+  "Block {name}": {
+    "where": [
+      "screens/messages.js"
+    ],
+    "placeholders": [
+      "name"
+    ]
+  },
+  "Their messages stop reaching you. They are not told.": {
+    "where": [
+      "screens/messages.js"
+    ]
+  },
+  "Delete chat": {
+    "where": [
+      "screens/messages.js"
+    ]
+  },
+  "Only from this device. {name} keeps their copy.": {
+    "where": [
+      "screens/messages.js"
+    ],
+    "placeholders": [
+      "name"
+    ]
+  },
+  "Today": {
+    "where": [
+      "screens/messages.js"
+    ]
+  },
+  "Yesterday": {
     "where": [
       "screens/messages.js"
     ]
