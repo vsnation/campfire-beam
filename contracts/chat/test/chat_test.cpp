@@ -491,7 +491,8 @@ void Proc::TestAll()
 
     Amm::Totals t0 = PoolTotals();
     // LP that is worth 1 BEAM (both sides counted)
-    Amount feeLp = (Amount) ((double) t0.m_Ctl * 1e8 / (2.0 * (double) t0.m_Tok1));
+    // the username fee: LP worth about 10 BEAM (half its value is the BEAM side of the pool)
+    Amount feeLp = (Amount) ((double) t0.m_Ctl * 10e8 / (2.0 * (double) t0.m_Tok1));
     std::cout << "pool: " << t0.m_Tok1 << " BEAM groth, " << t0.m_Tok2 << " NPH groth, LP supply " << t0.m_Ctl
         << "; fee = " << feeLp << " LP (1 BEAM worth)" << std::endl;
 
@@ -588,7 +589,7 @@ void Proc::TestAll()
             << man.GetNum("nph_buy") << " NPH groth, + " << man.GetNum("beam_add") << " added), mint " << lp << " LP" << std::endl;
         verify_test(lp >= feeLp);
         verify_test(lp <= feeLp + feeLp / 50); // within 2% of the fee: the user does not overpay
-        verify_test(beamTotal >= 100000000ULL && beamTotal <= 102000000ULL); // ~1 BEAM, the trade's 1% included
+        verify_test(beamTotal >= 1000000000ULL && beamTotal <= 1020000000ULL); // ~10 BEAM, the trade's 1% included
     }
 
     Amm::Totals tBefore = PoolTotals();
