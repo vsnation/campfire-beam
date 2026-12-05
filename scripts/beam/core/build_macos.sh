@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Build wallet-api, beam-node and beam-wallet for macOS arm64 from tag
-# beam-7.5.14493, with Campfire's patches (scripts/beam/core/patches).
+# beam-7.5.14548, with Campfire's patches (scripts/beam/core/patches).
 # Outputs: $BUILD_ROOT/out/macos-arm64/.
 #
 # Differs from LightWallet docs/BUILDING_BEAM_MACOS.md in one deliberate way:

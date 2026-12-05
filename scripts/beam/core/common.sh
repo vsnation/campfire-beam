@@ -7,9 +7,12 @@
 
 # ---- pins ------------------------------------------------------------------
 BEAM_REPO_URL="${BEAM_REPO_URL:-https://github.com/BeamMW/beam.git}"   # a local clone of it works too
-BEAM_TAG="beam-7.5.14493"
-BEAM_COMMIT="9c4366aae08e7fbde7bc8d65f828a0deace68bfc"
-BEAM_EXPECTED_VERSION="7.5.14493"          # 7.5.<git rev-list --count HEAD>
+# BEAM's newest hotfix, 7.5.14548 (2026-10-30: the wallet ignores malformed peer messages safely instead of
+# a debug assertion; Slatepack and explorer fixes). Owner 2026-12-05: "everything should migrate to newest
+# hotfix version": the desktop/phone cores and the web engine build from this one pin.
+BEAM_TAG="beam-7.5.14548"
+BEAM_COMMIT="2f38843ed0641dbb8c555a854f78fbd811b1de83"
+BEAM_EXPECTED_VERSION="7.5.14548"          # 7.5.<git rev-list --count HEAD>
 BEAM_SUBMODULES=(3rdparty/secp256k1 3rdparty/re2)
 
 BOOST_VERSION="1.90.0"

@@ -21,7 +21,7 @@ on:
       lib_tag:
         description: 'Pre-release holding the BEAM core library'
         required: true
-        default: 'beam-core-7.5.14493-cf3'
+        default: 'beam-core-7.5.14548-cf1'
       release_tag:
         description: 'App release to add the packages to (empty: artifacts only)'
         required: false
@@ -32,6 +32,13 @@ on:
 
 permissions:
   contents: read
+
+# The inputs reach the shell only as environment variables, never pasted into a script's text: a value
+# like `1.0"; curl …` stays a string.
+env:
+  IN_LIB_TAG: ${{ inputs.lib_tag }}
+  IN_VERSION: ${{ inputs.version }}
+  IN_BUILD: ${{ inputs.build_number }}
 
 jobs:
   linux:
@@ -65,7 +72,7 @@ jobs:
       - name: BEAM core library from ${{ inputs.lib_tag }}
         run: |
           mkdir -p "$RUNNER_TEMP/lib" && cd "$RUNNER_TEMP/lib"
-          gh release download "${{ inputs.lib_tag }}" -R "$GITHUB_REPOSITORY" -p 'linux-x86_64-libbeam_core.so' -p SHA256SUMS.txt
+          gh release download "$IN_LIB_TAG" -R "$GITHUB_REPOSITORY" -p 'linux-x86_64-libbeam_core.so' -p SHA256SUMS.txt
           grep -E '[ *]linux-x86_64-libbeam_core.so$' SHA256SUMS.txt | sha256sum -c -
           want=$(python3 -c "import json;print(json.load(open('$GITHUB_WORKSPACE/scripts/beam/core/lib/manifest.json'))['linux-x86_64']['sha256'])")
           echo "$want  linux-x86_64-libbeam_core.so" | sha256sum -c -
@@ -74,7 +81,7 @@ jobs:
       - name: Configure BEAM Campfire
         run: |
           cd scripts
-          echo "yes" | ./build_app.sh -v "${{ inputs.version }}" -b "${{ inputs.build_number }}" -p linux -a campfire -d -s
+          echo "yes" | ./build_app.sh -v "$IN_VERSION" -b "$IN_BUILD" -p linux -a campfire -d -s
           ./prebuild.sh
           # The app's translations (lib/l10n/generated/, not committed): the
           # live test below compiles the app before any build would make them.
@@ -97,7 +104,7 @@ jobs:
 
       - name: Package
         run: |
-          name="BEAM-Campfire-${{ inputs.version }}-linux-x86_64"
+          name="BEAM-Campfire-$IN_VERSION-linux-x86_64"
           mkdir -p dist
           cp -r build/linux/x64/release/bundle "dist/$name"
           # The core inside the app (lib/, next to the Flutter libraries).
@@ -133,7 +140,7 @@ jobs:
       - name: BEAM core library from ${{ inputs.lib_tag }}
         run: |
           mkdir -p /c/lib && cd /c/lib
-          gh release download "${{ inputs.lib_tag }}" -R "$GITHUB_REPOSITORY" -p 'windows-x86_64-beam_core.dll' -p SHA256SUMS.txt
+          gh release download "$IN_LIB_TAG" -R "$GITHUB_REPOSITORY" -p 'windows-x86_64-beam_core.dll' -p SHA256SUMS.txt
           grep -E '[ *]windows-x86_64-beam_core.dll$' SHA256SUMS.txt | sha256sum -c -
           want=$(python -c "import json;print(json.load(open(r'$GITHUB_WORKSPACE/scripts/beam/core/lib/manifest.json'))['windows-x86_64']['sha256'])")
           echo "$want *windows-x86_64-beam_core.dll" | sha256sum -c -
@@ -142,7 +149,7 @@ jobs:
       - name: Configure BEAM Campfire
         run: |
           cd scripts
-          echo "yes" | ./build_app.sh -v "${{ inputs.version }}" -b "${{ inputs.build_number }}" -p windows -a campfire -d -s
+          echo "yes" | ./build_app.sh -v "$IN_VERSION" -b "$IN_BUILD" -p windows -a campfire -d -s
           ./prebuild.sh
           # The app's translations (lib/l10n/generated/, not committed): the
           # live test below compiles the app before any build would make them.
@@ -193,7 +200,7 @@ jobs:
       - name: Package
         shell: pwsh
         run: |
-          $name = "BEAM-Campfire-${{ inputs.version }}-windows-x86_64"
+          $name = "BEAM-Campfire-$env:IN_VERSION-windows-x86_64"
           New-Item -ItemType Directory -Force dist | Out-Null
           Copy-Item -Recurse "build/windows/x64/runner/Release" "dist/$name"
           Compress-Archive -Path "dist/$name" -DestinationPath "dist/$name.zip"
@@ -232,7 +239,7 @@ jobs:
       - name: BEAM core library from ${{ inputs.lib_tag }}
         run: |
           out="$RUNNER_TEMP/out/lib-macos-arm64" && mkdir -p "$out" && cd "$out"
-          gh release download "${{ inputs.lib_tag }}" -R "$GITHUB_REPOSITORY" -p 'macos-arm64-libbeam_core.dylib' -p SHA256SUMS.txt
+          gh release download "$IN_LIB_TAG" -R "$GITHUB_REPOSITORY" -p 'macos-arm64-libbeam_core.dylib' -p SHA256SUMS.txt
           grep -E '[ *]macos-arm64-libbeam_core.dylib$' SHA256SUMS.txt | shasum -a 256 -c -
           want=$(python3 -c "import json;print(json.load(open('$GITHUB_WORKSPACE/scripts/beam/core/lib/manifest.json'))['macos-arm64']['sha256'])")
           echo "$want  macos-arm64-libbeam_core.dylib" | shasum -a 256 -c -
@@ -242,7 +249,7 @@ jobs:
       - name: Configure BEAM Campfire
         run: |
           cd scripts
-          echo "yes" | ./build_app.sh -v "${{ inputs.version }}" -b "${{ inputs.build_number }}" -p macos -a campfire -d
+          echo "yes" | ./build_app.sh -v "$IN_VERSION" -b "$IN_BUILD" -p macos -a campfire -d
           ./prebuild.sh
 
       # The live core test runs in the Linux and Windows jobs (and on the
@@ -276,7 +283,7 @@ jobs:
           [[ -z "$found" ]] || { echo "BEAM executables in the app: $found"; exit 1; }
           # (No account-name check here: the build paths inside the app are
           # GitHub's generic /Users/runner/work, as /home/runner on Linux.)
-          name="BEAM-Campfire-${{ inputs.version }}-macos-arm64"
+          name="BEAM-Campfire-$IN_VERSION-macos-arm64"
           mkdir -p dist/stage && cp -R "$APP" dist/stage/ && ln -s /Applications dist/stage/Applications
           hdiutil create -quiet -volname "BEAM Campfire" -srcfolder dist/stage -ov -format UDZO "dist/$name.dmg"
           rm -rf dist/stage
@@ -333,7 +340,7 @@ jobs:
         run: |
           set -euo pipefail
           cd "$RUNNER_TEMP"
-          gh release download "${{ inputs.lib_tag }}" -R "$GITHUB_REPOSITORY" -p 'android-*-libbeam_core.so' -p SHA256SUMS.txt
+          gh release download "$IN_LIB_TAG" -R "$GITHUB_REPOSITORY" -p 'android-*-libbeam_core.so' -p SHA256SUMS.txt
           for key in android-arm64 android-x86_64; do
             f="$key-libbeam_core.so"
             grep -E "[ *]$f\$" SHA256SUMS.txt | sha256sum -c -
@@ -347,7 +354,7 @@ jobs:
         if: steps.key.outputs.ok == 'true'
         run: |
           cd scripts
-          echo "yes" | ./build_app.sh -v "${{ inputs.version }}" -b "${{ inputs.build_number }}" -p android -a campfire -d
+          echo "yes" | ./build_app.sh -v "$IN_VERSION" -b "$IN_BUILD" -p android -a campfire -d
           ./prebuild.sh
 
       - name: Release key
@@ -381,10 +388,11 @@ jobs:
             APK="build/app/outputs/flutter-apk/app-$abi-release.apk"
             pin=$(grep -A1 "'$key':" lib/wallets/beam/host/beam_core_location.dart | grep -o '[0-9a-f]\{64\}' | sed -n 1p)
             [[ "$(unzip -p "$APK" "lib/$abi/libbeam_core.so" | sha256sum | cut -d' ' -f1)" == "$pin" ]] || { echo "$APK: core is not the pin"; exit 1; }
-            "$BT/aapt2" dump badging "$APK" | sed -n 1p | grep -q "versionCode='$((offset + ${{ inputs.build_number }}))' versionName='${{ inputs.version }}'" || { echo "$APK: wrong version"; exit 1; }
+            [[ "$IN_BUILD" =~ ^[0-9]+$ ]] || { echo "build_number must be digits"; exit 1; }
+            "$BT/aapt2" dump badging "$APK" | sed -n 1p | grep -q "versionCode='$((offset + IN_BUILD))' versionName='$IN_VERSION'" || { echo "$APK: wrong version"; exit 1; }
             got=$("$BT/apksigner" verify --print-certs "$APK" | sed -n 's/^Signer #1 certificate SHA-256 digest: //p')
             [[ "$got" == "$CERT" ]] || { echo "$APK is signed by $got, not the release key"; exit 1; }
-            cp "$APK" "dist/BEAM-Campfire-${{ inputs.version }}-android-$( [[ $abi == arm64-v8a ]] && echo arm64 || echo x86_64 ).apk"
+            cp "$APK" "dist/BEAM-Campfire-$IN_VERSION-android-$( [[ $abi == arm64-v8a ]] && echo arm64 || echo x86_64 ).apk"
           done
           sha256sum dist/*.apk
 
@@ -420,7 +428,7 @@ jobs:
           # public until someone presses Publish.
           if ! gh release view "$TAG" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             gh release create "$TAG" -R "$GITHUB_REPOSITORY" --draft --target "$GITHUB_SHA" \
-              --title "BEAM Campfire ${{ inputs.version }} (beta)" --notes "Draft: notes to come."
+              --title "BEAM Campfire $IN_VERSION (beta)" --notes "Draft: notes to come."
           fi
           gh release download "$TAG" -R "$GITHUB_REPOSITORY" -p SHA256SUMS.txt || : > SHA256SUMS.txt
           for f in BEAM-Campfire-*; do

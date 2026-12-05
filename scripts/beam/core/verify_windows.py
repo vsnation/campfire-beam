@@ -14,7 +14,7 @@
 # Usage: verify_windows.py <dir with wallet-api.exe, beam-node.exe, beam-wallet.exe>
 import json, os, re, secrets, shutil, socket, subprocess, sys, tempfile, time
 
-EXPECTED_VERSION = "7.5.14493"
+EXPECTED_VERSION = "7.5.14548"
 HF6_SIG = "3928666-96df3f33ee02ad9e"
 PUBLIC_NODE = os.environ.get("PUBLIC_NODE", "eu-node01.mainnet.beam.mw:8100")
 

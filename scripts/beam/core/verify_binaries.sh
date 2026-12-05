@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Verify a directory of built BEAM binaries (wallet-api, beam-node, beam-wallet):
 #
-#   1. --version of each is the release version (7.5.14493, not 7.5.1).
+#   1. --version of each is the release version (7.5.14548, not 7.5.1).
 #   2. A THROWAWAY wallet is created (beam-wallet init). Its password is random and
 #      goes in through a 0600 --config_file, never argv. The generated seed phrase is
 #      printed by beam-wallet on stdout; it is never shown or kept (only whitelisted,
@@ -25,7 +25,7 @@ BIN_DIR="$(cd "${1:?usage: verify_binaries.sh <dir> [node_seconds]}" && pwd)"
 NODE_SECS="${2:-120}"
 PUBLIC_NODE="${PUBLIC_NODE:-eu-node01.mainnet.beam.mw:8100}"
 NODE_PEER="${NODE_PEER:-eu-nodes.mainnet.beam.mw:8100}"
-EXPECTED_VERSION="7.5.14493"
+EXPECTED_VERSION="7.5.14548"
 HF6_SIG="3928666-96df3f33ee02ad9e"
 
 FAILS=0

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Build libbeam_core.dylib for macOS arm64 (12.0+): wallet-api and the integrated
-# node in one shared library (src/beam_core.h), from tag beam-7.5.14493 with the
+# node in one shared library (src/beam_core.h), from tag beam-7.5.14548 with the
 # core series (../patches) and the library series (./patches).
 #
 #   scripts/beam/core/lib/build_lib_macos.sh             # build, then verify_lib.sh --static

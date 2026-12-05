@@ -1,5 +1,5 @@
 {
-  "comment": "BEAM's WebAssembly wallet client (BeamMW/beam wasmclient/), built by scripts/beam/wasm/build_wasm.sh from tag beam-7.5.14548 (the Oct 2026 hotfix on HF6) with the core patches (scripts/beam/core/patches-7.5.14548) and the wasm patches listed here. tools/stage_engine.mjs copies these into vendor/engine/ only if every hash matches. The binaries are not committed.",
+  "comment": "BEAM's WebAssembly wallet client (BeamMW/beam wasmclient/), built by scripts/beam/wasm/build_wasm.sh from tag beam-7.5.14548 (the Oct 2026 hotfix on HF6) with the core patches (scripts/beam/core/patches) and the wasm patches listed here. tools/stage_engine.mjs copies these into vendor/engine/ only if every hash matches. The binaries are not committed.",
   "beam_tag": "beam-7.5.14548",
   "build_script": "scripts/beam/wasm/build_wasm.sh",
   "rules_signature_contains": "3928666-96df3f33ee02ad9e",

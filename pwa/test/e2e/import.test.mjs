@@ -1,5 +1,5 @@
 // Import a wallet.db, end to end: the installed Google Chrome (headless), the
-// dev server, BEAM mainnet, and a REAL wallet.db made by BEAM's 7.5.14493
+// dev server, BEAM mainnet, and a REAL wallet.db made by BEAM's 7.5.14548
 // core (native beam-wallet CLI, throwaway wallet, random password; see
 // walletdb.mjs). Spends nothing.
 //

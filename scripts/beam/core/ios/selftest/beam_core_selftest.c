@@ -138,7 +138,7 @@ static int cmd_version(void)
 {
     const char* v = beam_wallet_api_version();
     printf("version: %s\n", v);
-    CHECK(strncmp(v, "7.5.14493 ", 10) == 0, "beam_wallet_api_version() starts with 7.5.14493");
+    CHECK(strncmp(v, "7.5.14548 ", 10) == 0, "beam_wallet_api_version() starts with 7.5.14548");
     const char* rules = beam_wallet_api_rules_signature();
     printf("rules signature: %s\n", rules);
     CHECK(strstr(rules, "network=mainnet") != NULL && strstr(rules, "3928666-96df3f33ee02ad9e") != NULL,

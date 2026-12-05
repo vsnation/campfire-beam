@@ -69,7 +69,7 @@ common_strings() {
     elif grep -qi -- "$account" <<< "$s"; then fail_ "no account name embedded"; else pass_ "no account name embedded"; fi
     if grep -qE '/Users/|/home/[a-z]' <<< "$s"; then fail_ "no /Users or /home paths embedded: $(grep -m3 -E '/Users/|/home/[a-z]' <<< "$s" | tr '\n' ' ')"; else pass_ "no /Users or /home paths embedded"; fi
     local needle
-    for needle in "beam-7.5.14493-campfire" "7.5.14493" "privileged_shader_sha256" \
+    for needle in "beam-7.5.14548-campfire" "7.5.14548" "privileged_shader_sha256" \
                   "invoke data requests a shader privilege that was not granted" \
                   "proxy_addr" "with --proxy, --node_addr must be an IPv4 address" \
                   "Node connections go through the SOCKS5 proxy at"; do

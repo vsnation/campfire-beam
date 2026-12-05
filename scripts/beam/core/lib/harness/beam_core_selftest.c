@@ -648,7 +648,7 @@ int main(int argc, char** argv)
 
     const char* v = beam_wallet_api_version();
     INFO("version: %s", v);
-    CHECK(strncmp(v, "7.5.14493 ", 10) == 0, "version is 7.5.14493");
+    CHECK(strncmp(v, "7.5.14548 ", 10) == 0, "version is 7.5.14548");
     const char* rules = beam_wallet_api_rules_signature();
     INFO("rules signature: %s", rules);
     CHECK(strstr(rules, "network=mainnet") && strstr(rules, "3928666-96df3f33ee02ad9e"), "rules are mainnet with HF6 (3928666-96df3f33ee02ad9e)");
@@ -762,7 +762,7 @@ int main(int argc, char** argv)
         CHECK(strstr(resp, "\"error\"") != NULL, "a request with a wrong ACL key is refused: %.100s", resp);
     }
     rpc(w.sock, w.aclKey, 2, "get_version", resp, sizeof(resp));
-    CHECK(strstr(resp, "7.5.14493") && (strstr(resp, "\"api_version\":\"7.4\"") || strstr(resp, "\"api_version\": \"7.4\"")), "get_version: %.160s", resp);
+    CHECK(strstr(resp, "7.5.14548") && (strstr(resp, "\"api_version\":\"7.4\"") || strstr(resp, "\"api_version\": \"7.4\"")), "get_version: %.160s", resp);
     int synced = 0;
     long long h = wapi_wait_sync(&w, 120, 0, &synced);
     CHECK(synced, "wallet_status: in sync past HF6 (height %lld)", h);
@@ -1053,7 +1053,7 @@ int main(int argc, char** argv)
                 inst_args(&B, pass, directNode, NULL, 0, NULL);
                 inst_start(&B);
                 char resp2[4096];
-                int good = B.handle > 0 && B.sock >= 0 && rpc(B.sock, B.aclKey, 5000 + i, "get_version", resp2, sizeof(resp2)) > 0 && strstr(resp2, "7.5.14493");
+                int good = B.handle > 0 && B.sock >= 0 && rpc(B.sock, B.aclKey, 5000 + i, "get_version", resp2, sizeof(resp2)) > 0 && strstr(resp2, "7.5.14548");
                 if (B.startSecs > tmax) tmax = B.startSecs;
                 tsum += B.startSecs;
                 st = inst_stop_wait(&B, 30, &es, &secs);

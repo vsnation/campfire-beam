@@ -12,6 +12,8 @@
 # adds this pod only when the XCFramework is present.
 Pod::Spec.new do |s|
   s.name                = 'BeamCore'
+  # The XCFramework pinned in scripts/beam/core/ios/SHA256SUMS is still the 7.5.14493 build: this label moves
+  # to 7.5.14548 in the same commit as a rebuilt framework and its new hashes (iOS is not shipped yet).
   s.version             = '7.5.14493'
   s.summary             = 'BEAM wallet-api 7.5.14493 as an in-process library (Campfire for BEAM).'
   s.homepage            = 'https://github.com/vsnation/campfire-beam'

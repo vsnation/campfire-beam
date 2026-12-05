@@ -10,7 +10,7 @@
 //   answer service (test/fixtures/fuddle9_sim.json), runs the real screens and the real Fuddle
 //   library. Its contract calls are answered in the page with the REAL app shader's outputs and
 //   built transactions from the simulator (the fixture: v9 app.wasm and contract.wasm in BEAM
-//   7.5.14493's BVM, every build accepted by the contract there): a stubbed engine for Fuddle's
+//   7.5.14548's BVM, every build accepted by the contract there): a stubbed engine for Fuddle's
 //   invoke_contract only. Everything after a build - the library's byte checks, the engine's
 //   process_invoke_data and the approve sheet with the engine's own figures - is real.
 //

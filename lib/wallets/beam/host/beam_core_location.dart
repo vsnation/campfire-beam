@@ -24,19 +24,19 @@ import 'secret_file.dart';
 /// checked before it is loaded; nothing is downloaded.
 const Map<String, String> kBeamCoreLibraryManifest = {
   'macos-arm64':
-      '7f660944b64aa3742399b9f51824cd4989629827d66a20cc12b3d32b670488ba',
+      'e0cb225af9f5cf7a2b2e9ec28981cfc8e5dafa0a89838884a87c1163003fa9c4',
   'android-arm64':
-      '07860dc16ea70502f686bbcf76f7473a5946bf5d5deabfd0884350751b6c133a',
+      'df02384bad65c326093385bd783da2664bab82860118399034cc04f6d9433d03',
   'android-x86_64':
-      'c63b7b4f72992b33c62c298c550ac883be678408f1e34037a33c43256d3e201a',
+      'b5220eeea1a2ad1cd0c30888fa9ec92e1dd8b4fc1a25f8a5c0990047ff277762',
   // Built and checked by CI (.github/workflows/beam-lib.yml, pre-release
-  // beam-core-7.5.14493-cf3).
+  // beam-core-7.5.14548-cf1).
   'linux-x86_64':
-      'd15b0a93421075991b29f341b70be133c4bccaae1b2f91f9e34cce48bf0003cc',
+      '0184873ca1611e4df3cc014c4ed99f696a71fbd4203203ed51abb4146e565f47',
   'linux-arm64':
-      'a02138c496f4d6dbc1465734e7d0a9c23ab13f597f0948aaeb4f152fc3296d75',
+      'fdf76afb1980d508288678e05fd7dfc663fef0917b82c59cc55c1bafd8874710',
   'windows-x86_64':
-      'ddf1807697c756baa1a9b34f3a11eb031bafec6a5d7d2bff724066d95ed391a0',
+      'e3c7b4d3b5906cf4271e62782af5888fcef89d68aea5faf093c93d701166bb73',
 };
 
 /// Whether this platform runs the core from `libbeam_core`: a library is

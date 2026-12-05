@@ -161,7 +161,7 @@ BEAM_CORE_API int beam_wallet_api_instance_state(int64_t handle, int* exit_statu
 // running at exit would outlive the objects it uses.
 BEAM_CORE_API int beam_wallet_api_instance_count(void);
 
-// "7.5.14493 (beam-7.5.14493-campfire)": version and branch label of the core.
+// "7.5.14548 (beam-7.5.14548-campfire)": version and branch label of the core.
 BEAM_CORE_API const char* beam_wallet_api_version(void);
 
 // The consensus rules this build follows, exactly as wallet-api logs them after

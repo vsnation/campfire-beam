@@ -13,7 +13,7 @@ privilege above 0 unless this process compiled that body from an allowlisted sha
 (contract_transaction.cpp:648). Invoke data wallet-api itself produced at privilege 0
 is unaffected.
 
-Applies after 0001-bind-loopback.patch, to tag beam-7.5.14493, with patch -p1.
+Applies after 0001-bind-loopback.patch, to tag beam-7.5.14548, with patch -p1.
 
 --- a/wallet/api/cli/api_cli.cpp
 +++ b/wallet/api/cli/api_cli.cpp

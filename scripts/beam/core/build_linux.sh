@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Build wallet-api, beam-node and beam-wallet for Linux from tag beam-7.5.14493,
+# Build wallet-api, beam-node and beam-wallet for Linux from tag beam-7.5.14548,
 # with Campfire's patches (scripts/beam/core/patches), inside an ubuntu:22.04
 # Docker container. Outputs: $BUILD_ROOT/out/linux-<arch>/.
 #

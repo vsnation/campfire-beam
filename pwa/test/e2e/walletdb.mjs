@@ -1,5 +1,5 @@
 // A real, throwaway BEAM wallet.db for the import e2e, made by BEAM's own
-// 7.5.14493 core: the native beam-wallet CLI that scripts/beam/core builds
+// 7.5.14548 core: the native beam-wallet CLI that scripts/beam/core builds
 // (~/Desktop/Beam/beam-core-build/out/macos-arm64/beam-wallet, or
 // $BEAM_WALLET_CLI). A random password, a temporary directory, nothing
 // printed: the CLI's output holds the new seed phrase, so it is read for
@@ -13,7 +13,7 @@ import { join, dirname } from 'node:path';
 import { randomBytes, createHash } from 'node:crypto';
 
 export const BEAM_CLI = process.env.BEAM_WALLET_CLI || join(homedir(), 'Desktop', 'Beam', 'beam-core-build', 'out', 'macos-arm64', 'beam-wallet');
-export const WANT_CORE = '7.5.14493';
+export const WANT_CORE = '7.5.14548';
 
 export function cliVersion(scratch) {
   if (!existsSync(BEAM_CLI)) return null;
@@ -55,7 +55,7 @@ export function sha256File(path) {
 }
 
 /**
- * Opens a wallet.db with BEAM's native 7.5.14493 CLI - the same core the
+ * Opens a wallet.db with BEAM's native 7.5.14548 CLI - the same core the
  * desktop app's "Import wallet.db" uses (WalletDB::open) - in a scratch copy, so
  * the file under test is not changed. Returns whether it opened, and its addresses.
  * The CLI output is read for those two things only and never printed.

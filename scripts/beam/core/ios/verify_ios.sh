@@ -68,7 +68,7 @@ static_checks() {
 
     local s
     for s in "privileged_shader_sha256" "invoke data requests a shader privilege that was not granted" \
-             "beam-7.5.14493-campfire" "7.5.14493"; do
+             "beam-7.5.14548-campfire" "7.5.14548"; do
         grep -qF -- "$s" <<<"$strs" && pass_ "string: \"${s}\"" || fail_ "missing string \"${s}\""
     done
     grep -q 'OPENSSLDIR: "/opt/campfire-beam/openssl/ssl"' <<<"$strs" && pass_ "OpenSSL directories are neutral" || fail_ "OPENSSLDIR is not the neutral prefix"

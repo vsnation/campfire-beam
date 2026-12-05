@@ -5,7 +5,7 @@
 //   node test/e2e/ios_import.mjs        (SIM_UDID=<udid> to pick a device; default: a booted
 //                                         iPhone, else the first available one)
 //
-// 1. Makes a THROWAWAY wallet.db with BEAM's native 7.5.14493 CLI (walletdb.mjs).
+// 1. Makes a THROWAWAY wallet.db with BEAM's native 7.5.14548 CLI (walletdb.mjs).
 // 2. Builds a release into a temp dir and serves it on :8794 with --selftest --import-test.
 // 3. Opens Welcome in Safari and screenshots it (the three choices, iPhone-sized).
 // 4. Opens ?selftest=import and waits for SELFTEST_RESULT; screenshots the log.
