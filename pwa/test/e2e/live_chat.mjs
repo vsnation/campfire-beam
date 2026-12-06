@@ -139,6 +139,37 @@ async function topUp(p, n, need = NEED) {
   await p.waitForFunction((want) => BigInt(window.__campfire.totals()[0] ? window.__campfire.totals()[0].available : '0') >= BigInt(want), String(need), { timeout: 20 * 60000, polling: 3000 });
 }
 
+/**
+ * When `dst` is short of `need` and `src` has more than it needs, `src` pays the difference (+0.005) through its
+ * own Send screen, review and password, as a person would: both are this run's test wallets.
+ */
+async function share(src, srcName, srcNeed, dst, dstName, need) {
+  const have = BigInt((await total(dst, 0)).available);
+  if (have >= need) return;
+  const amount = ((need - have + 500000n) / 100000n) * 100000n;
+  const spare = BigInt((await total(src, 0)).available) - srcNeed - 100000n;
+  if (spare < amount) return;
+  const beam = `${amount / 100000000n}.${String(amount % 100000000n).padStart(8, '0')}`;
+  log(`${srcName} pays ${dstName} ${beam} BEAM for this run's fees`);
+  const addr = await dst.evaluate(() => window.__campfire.createAddress('regular'));
+  if (!addr.ok) throw new Error(`${dstName} could not make an address`);
+  const seen = await txIds(src);
+  await src.evaluate(() => window.__campfire.go('send'));
+  await waitScreen(src, 'send');
+  await src.fill(tid('send-address'), addr.r);
+  await src.fill(tid('send-amount'), beam);
+  await src.waitForFunction(() => !document.querySelector('[data-testid="review"]').disabled, null, { timeout: 60000 });
+  await src.click(tid('review'));
+  await waitScreen(src, 'review');
+  await src.click(tid('confirm-send'));
+  await src.waitForSelector(tid('auth-pw'), { timeout: 20000 });
+  await src.fill(tid('auth-pw'), PW.get(src));
+  await src.click(tid('auth-submit'));
+  await waitTx(src, (t) => !seen.has(t.txId), `${srcName} pays ${dstName}`);
+  await dst.waitForFunction((want) => BigInt(window.__campfire.totals()[0] ? window.__campfire.totals()[0].available : '0') >= BigInt(want), String(need), { timeout: 20 * 60000, polling: 3000 });
+  log(`${dstName}: has it`);
+}
+
 async function getName(p, n, name) {
   await topUp(p, n);
   await openMessages(p);
@@ -265,10 +296,17 @@ try {
   ]);
   await sleep(8000);
 
-  // Every step costs network fees only: A about 0.077 BEAM (a move, a tip, a group's create, invite, delete),
-  // B about 0.07 (a move, join, leave). Below that, the run stops before spending anything.
+  // Every step costs network fees only. Below what is needed, the run stops before spending anything.
   const groups = process.env.LIVE_GROUPS !== '0';
-  for (const [p, n, need] of [[A, 'A', groups ? 7700000n : 2400000n], [B, 'B', groups ? 7000000n : 2100000n]]) {
+  // What is left to spend once both are ready (getting messages here is already paid): A a tip (0.0011) and, with
+  // groups, a create, an invite and a delete (0.055); B with groups a join and a leave (0.0485).
+  // Getting messages to this browser costs 0.0205 BEAM when they go elsewhere now; counted here as possible.
+  const MOVE = 2050000n;
+  const needA = (groups ? 5700000n : 200000n) + MOVE;
+  const needB = (groups ? 5000000n : 0n) + MOVE;
+  await share(B, 'B', needB, A, 'A', needA);
+  await share(A, 'A', needA, B, 'B', needB);
+  for (const [p, n, need] of [[A, 'A', needA], [B, 'B', needB]]) {
     const have = BigInt((await total(p, 0)).available);
     if (have < need && !process.env.LIVE_CHAT_TOPUP_OK) throw new Error(`${n} has ${have} groth, the run needs about ${need}: top it up first`);
   }

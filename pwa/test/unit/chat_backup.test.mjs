@@ -219,3 +219,13 @@ test('padding counts bytes, so non-Latin chats do not show their volume either; 
 test("the file's name says when it was made, nothing about whose chats they are", () => {
   assert.equal(B.chatsFileName(Date.UTC(2026, 11, 5, 12)), 'beam-pwa-chats-2026-12-05.json');
 });
+
+test('a file brings no body hashes and no reaction times of its own: those are worked out here', () => {
+  const data = B.cleanChats({
+    v: 1,
+    convs: [{ pk: A, msgs: [{ id: id(4), dir: 'in', ts: T0, body: 'hi', h: 'ab'.repeat(16), mts: { [`r:${C}`]: 8e15 }, reacts: { [C]: '👍' } }] }],
+  }, NOW);
+  const [m] = data.convs[0].msgs;
+  assert.equal(m.h, undefined);
+  assert.equal(m.mts, undefined);
+});

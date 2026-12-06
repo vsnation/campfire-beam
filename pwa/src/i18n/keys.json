@@ -2312,6 +2312,7 @@
     "where": [
       "lib/chat.js",
       "screens/chat_groups_ui.js",
+      "screens/chat_rich_ui.js",
       "screens/messages.js"
     ]
   },
@@ -14290,7 +14291,7 @@
       "screens/chat_rich_ui.js"
     ]
   },
-  "Not kept: this chat already holds as many files as it can. Delete some, or ask them to send it again.": {
+  "No longer kept on this device: a chat keeps a limited amount of files. Ask them to send it again if you need it.": {
     "where": [
       "screens/chat_rich_ui.js"
     ]
@@ -14427,6 +14428,12 @@
   "Poll": {
     "where": [
       "screens/chat_rich_ui.js"
+    ]
+  },
+  "Could not check who this is right now. Try again in a moment.": {
+    "where": [
+      "screens/chat_rich_ui.js",
+      "screens/messages.js"
     ]
   },
   "Send BEAM": {
@@ -21441,11 +21448,6 @@
     ]
   },
   "Not sent. Try again": {
-    "where": [
-      "screens/messages.js"
-    ]
-  },
-  "Could not check who this is right now. Try again in a moment.": {
     "where": [
       "screens/messages.js"
     ]

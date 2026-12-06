@@ -35,6 +35,7 @@ const mediaKey = (conv, m) => `${conv}|${m.dir === 'out' ? 'me' : m.from || conv
 /** Lock or switching wallets: every decoded photo and voice message leaves memory (several wallets share a device). */
 export function forgetMedia() {
   for (const u of urls.values()) if (u.href) URL.revokeObjectURL(u.href);
+  // (a decode still running sees its entry gone and makes no URL)
   urls.clear();
   cached = 0;
   stopRecording();
@@ -45,38 +46,56 @@ export function forgetMedia() {
  * more than IMAGE_MAX_PIXELS, which a small file can claim and then take gigabytes to draw), undefined when
  * damaged. Packed files are never shown here: they are saved, on a tap.
  */
-async function mediaOf(chat, conv, m) {
+function mediaOf(chat, conv, m) {
   const key = mediaKey(conv, m);
   const hit = urls.get(key);
   if (hit) {
     urls.delete(key);
     urls.set(key, hit);
-    return hit;
+    return hit.p;
   }
-  const got = await chat.fileOf(conv, m).catch(() => null);
-  if (!got) return undefined;
-  if (!got.mime) return null;
-  if (IMAGE_MIMES.includes(got.mime)) {
-    const size = imageSize(got.bytes);
-    if (!size || !size.w || !size.h || size.w * size.h > IMAGE_MAX_PIXELS) return null;
-  }
-  const u = { href: URL.createObjectURL(new Blob([got.bytes], { type: got.mime })), mime: got.mime, n: got.bytes.length };
-  urls.set(key, u);
-  cached += u.n;
+  // One decode per file, however many bubbles and quotes ask for it at once.
+  const entry = { p: null, href: null, n: 0 };
+  entry.p = (async () => {
+    const got = await chat.fileOf(conv, m).catch(() => null);
+    if (!got) return undefined;
+    if (!got.mime) return null;
+    if (IMAGE_MIMES.includes(got.mime)) {
+      const size = imageSize(got.bytes);
+      if (!size || !size.w || !size.h || size.w * size.h > IMAGE_MAX_PIXELS) return null;
+    }
+    if (urls.get(key) !== entry) return null; // forgotten meanwhile (a lock)
+    entry.href = URL.createObjectURL(new Blob([got.bytes], { type: got.mime }));
+    entry.n = got.bytes.length;
+    cached += entry.n;
+    trim(key);
+    return { href: entry.href, mime: got.mime };
+  })();
+  urls.set(key, entry);
+  return entry.p;
+}
+
+/** Lets go of the oldest decoded media past MEDIA_CACHE_MAX, never one still shown on screen. */
+function trim(keep) {
+  if (cached <= MEDIA_CACHE_MAX) return;
+  const shown = new Set([...document.querySelectorAll('img[src^="blob:"], audio[src^="blob:"]')].map((e) => e.getAttribute('src')));
   for (const [k, v] of urls) {
-    if (cached <= MEDIA_CACHE_MAX || k === key) break;
+    if (cached <= MEDIA_CACHE_MAX) break;
+    if (k === keep || !v.href || shown.has(v.href)) continue;
     URL.revokeObjectURL(v.href);
     urls.delete(k);
     cached -= v.n;
   }
-  return u;
 }
 
 /** Saves a file's checked bytes (unpacked when it was packed), on a tap. */
 async function saveFile(chat, conv, m) {
   const got = await chat.fileOf(conv, m).catch(() => null);
   if (!got) return toast(t('This file arrived damaged and is not shown.'));
-  await deliverExport(new File([got.bytes], m.file.name, { type: 'application/octet-stream' }), { title: m.file.name });
+  // A photo or voice message keeps its type and gets the matching ending; anything else is plain bytes.
+  const ext = { 'image/jpeg': '.jpg', 'image/png': '.png', 'image/webp': '.webp', 'image/gif': '.gif', 'audio/webm': '.webm', 'audio/ogg': '.ogg', 'audio/mp4': '.m4a' }[got.mime]; // i18n-ignore: file endings
+  const name = ext && !m.file.name.toLowerCase().endsWith(ext) ? `${m.file.name}${ext}` : m.file.name;
+  await deliverExport(new File([got.bytes], name, { type: got.mime || 'application/octet-stream' }), { title: name });
 }
 
 /** The message `m` replies to among `msgs`: the same id, sender and body (chat.messages() gives owner and h). */
@@ -119,7 +138,7 @@ function quote(chat, conv, m, msgs, nameOf) {
   const icon_ = q && q.file ? (AUDIO_MIMES.includes(q.file.mime) ? icon('mic') : IMAGE_MIMES.includes(q.file.mime) ? null : icon('file')) : null;
   return h(
     'div',
-    { class: 'quote', 'data-testid': 'chat-quote', 'data-re': m.re, 'data-hue': hue, role: 'button', tabindex: '0' },
+    { class: 'quote', 'data-testid': 'chat-quote', 'data-re': m.re, 'data-found': q ? '1' : '', 'data-hue': hue, role: 'button', tabindex: '0' },
     thumb,
     // The reply arrow marks a real reply: a ">" quote written in a message is drawn without it.
     h('div', { class: 'quote-main' }, h('strong', {}, icon('reply'), who ? ` ${who}` : ''), h('span', { class: 'quote-text' }, icon_, q ? oneLine(q).slice(0, 120) : t('A message that is not here'))),
@@ -147,7 +166,7 @@ function attachment(chat, conv, m, refresh, nameOf) {
   if (!m.file) return null;
   const f = m.file;
   if (m.bad) return h('div', { class: 'file-card bad', 'data-testid': 'chat-file-bad' }, icon('alert'), h('span', { text: t('This file arrived damaged and is not shown.') }));
-  if (m.dropped) return h('div', { class: 'file-card bad', 'data-testid': 'chat-file-bad' }, icon('alert'), h('span', { text: t('Not kept: this chat already holds as many files as it can. Delete some, or ask them to send it again.') }));
+  if (m.dropped) return h('div', { class: 'file-card bad', 'data-testid': 'chat-file-bad' }, icon('file'), h('span', { text: t('No longer kept on this device: a chat keeps a limited amount of files. Ask them to send it again if you need it.') }));
   if (!m.done) {
     // Files are not in chat backups; and pieces that have not come in an hour are not coming.
     if (m.imported) return h('div', { class: 'file-card bad', 'data-testid': 'chat-file-bad' }, icon('file'), h('span', { text: t('Files are not kept in chat backups.') }));
@@ -277,7 +296,7 @@ export function messageMenu(chat, conv, m, { onReply, refresh, app = null }) {
       m.body ? h('button', { class: 'row', type: 'button', 'data-testid': 'chat-copy', onclick: () => (close(), copyText(m.body, t('Copied'))) }, icon('copy'), h('span', { class: 'main', text: t('Copy text') })) : null,
       h('button', { class: 'row danger', type: 'button', 'data-testid': 'chat-delete-msg', onclick: async () => {
         close();
-        await chat.deleteMessage(conv, m.id, m.dir).catch((x) => toast(x.message));
+        await chat.deleteMessage(conv, m.id, m.dir, m.from).catch((x) => toast(x.message));
         refresh();
       } }, icon('trash'), h('span', { class: 'main' }, h('div', { class: 't', text: t('Delete for me') }), h('div', { class: 's', text: t('Only from this device.') }))),
     ),
@@ -368,10 +387,14 @@ export function attachButton(app, chat, conv, { getReply, clearReply, refresh, p
         h('button', { class: 'row', type: 'button', 'data-testid': 'chat-attach-photo', onclick: () => (pick('image/*', true), close()) }, icon('image'), h('span', { class: 'main' }, h('div', { class: 't', text: t('Photo') }), h('div', { class: 's', text: t('Made smaller before it goes; where it was taken is removed.') }))),
         h('button', { class: 'row', type: 'button', 'data-testid': 'chat-attach-file', onclick: () => (pick('', false), close()) }, icon('file'), h('span', { class: 'main' }, h('div', { class: 't', text: t('File') }), h('div', { class: 's', text: t('Sent as it is (compressed when that helps), with everything the file holds: for a photo, where it was taken.') }))),
         h('button', { class: 'row', type: 'button', 'data-testid': 'chat-attach-poll', onclick: () => (close(), pollSheet(chat, conv, refresh)) }, icon('poll'), h('span', { class: 'main', text: t('Poll') })),
-        who ? h('button', { class: 'row', type: 'button', 'data-testid': 'chat-attach-tip', onclick: () => {
+        who ? h('button', { class: 'row', type: 'button', 'data-testid': 'chat-attach-tip', onclick: async () => {
           close();
-          // The wallet's own Send and approve sheet make the payment; the chat only shows it afterwards.
-          startTip(app, conv, who, '');
+          // The wallet's own Send and approve sheet make the payment; the chat only shows it afterwards. The
+          // address is the one their name holds now, read again.
+          const now = await chat.lookupPk(who.pk, true).catch(() => undefined);
+          if (now === undefined) return toast(t('Could not check who this is right now. Try again in a moment.'));
+          if (!now) return toast(t('This person no longer has a name, so messages cannot reach them.'));
+          startTip(app, conv, now, '');
         } }, icon('send'), h('span', { class: 'main' }, h('div', { class: 't', text: t('Send BEAM') }), h('div', { class: 's', text: t('To @{name}, shown in this chat.', { name: who.name }) }))) : null,
       ),
       textButton(t('Cancel'), close),
@@ -425,11 +448,19 @@ export function voiceButton(chat, conv, { getReply, clearReply, refresh, slot })
   const btn = h('button', { class: 'chat-send chat-mic', type: 'button', 'aria-label': t('Voice message'), 'data-testid': 'chat-mic' }, icon('mic'));
   btn.onclick = async () => {
     if (recording) return;
+    // Taken before the microphone is asked for: a second tap meanwhile starts nothing.
+    let cancelled = false;
+    recording = { cancel: () => (cancelled = true) };
     let rec;
     try {
       rec = await recordVoice();
     } catch {
+      recording = null;
       return toast(t('The microphone could not be used. Allow it for this site in the browser settings.'));
+    }
+    if (cancelled || !slot.isConnected) {
+      recording = null;
+      return rec.cancel();
     }
     const t0 = Date.now();
     const clock = h('span', { class: 'rec-time', text: '0:00' });
@@ -760,8 +791,9 @@ export function doubleTapReact(el, chat, conv, m, refresh, app = null) {
 }
 
 /** Tapping a quote goes to the message it quotes, and lights it up for a moment. */
-export function jumpTo(list, id) {
-  const el = list.querySelector(`[data-msg-id="${id}"]`);
+export function jumpTo(list, m, quoteEl = null) {
+  // Only to the very message the quote shows (its sender and id): never to another one sharing the id.
+  const el = quoteEl && quoteEl.dataset.found === '1' ? list.querySelector(`[data-msg-id="${m.rf}:${m.re}"]`) : null;
   if (!el) return toast(t('That message is not here any more.'));
   el.scrollIntoView({ behavior: 'smooth', block: 'center' });
   el.classList.add('flash');

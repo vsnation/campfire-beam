@@ -827,11 +827,11 @@ export function createChat(deps0) {
       for (const id of ids) await deliver(peer, P.draft({ cid: CHAT_CID, k: 'ack', from: m.pk, to: pk, body: id, ts: now() })).catch(() => {});
     },
 
-    /** Deletes one message from this device only (the others keep theirs). */
-    async deleteMessage(conv, id, dir) {
+    /** Deletes one message from this device only (the others keep theirs); in a group, that sender's only. */
+    async deleteMessage(conv, id, dir, from = undefined) {
       await (await deps.vault()).change(async (tx) => {
         const c = await tx.conv(conv);
-        c.msgs = c.msgs.filter((x) => !(x.id === id && x.dir === dir));
+        c.msgs = c.msgs.filter((x) => !(x.id === id && x.dir === dir && (dir === 'out' || !P.isGroupTo(conv) || x.from === from)));
         const last = c.msgs[c.msgs.length - 1];
         if (tx.index.convs[conv]) tx.index.convs[conv] = { ...tx.index.convs[conv], lastText: last ? previewOf(last).slice(0, 200) : '', lastDir: last ? last.dir : 'in' };
       });
@@ -934,8 +934,10 @@ export function createChat(deps0) {
      */
     async post(conv, { text = '', re, file, poll, tip, id = P.newMsgId(), onProgress = () => {} } = {}) {
       const m = await me();
-      // A reply may be given as the message itself: named here by id, sender and body.
-      if (re && !re.rh) re = await this.targetOf(conv, re);
+      // A reply may be given as the message itself (it has an id; a target has re/rh/rf): named here by its own
+      // id, sender and body, never by what that message itself replies to.
+      if (re && re.id) re = await this.targetOf(conv, re);
+      if (re && !(re.re && re.rh && re.rf)) re = null;
       if (!m.profile) throw new ChatError('noName', t('Choose your @name first: messages are signed with it.'));
       const group = P.isGroupTo(conv);
       let targets;
@@ -1351,10 +1353,9 @@ export function createChat(deps0) {
           if (rich.file) {
             stored.file = rich.file;
             stored.got = 0;
-            // A chat keeps at most CONV_FILES_MAX bytes of files from others: past that a file is announced but
-            // its pieces are not stored (nobody can fill this device by sending files).
-            const held = c.msgs.reduce((s, y) => s + (y.dir === 'in' && y.file && !y.bad && !y.dropped ? y.file.size : 0), 0);
-            if (held + rich.file.size > CONV_FILES_MAX) stored.dropped = true;
+            // Room for it: older files make way (their pieces are deleted), first the sender's own, then those of
+            // whoever holds the most here. Nobody can fill this device, or push out others' files by announcing.
+            makeRoom(c.msgs, msg.from, rich.file.size, now());
           }
           // Kept in the order they arrived: a sender's clock cannot move a message above what was said before.
           // Delivery notes go out at once only where this wallet has written too (not in groups: a note from
@@ -1425,6 +1426,39 @@ async function storePart(vault, conv, owner, part, head) {
 
 /** The most bytes of files from others one chat keeps (a whole group's photos for a long while). */
 export const CONV_FILES_MAX = 64 * 1024 * 1024;
+/** The most bytes of files one sender has kept in one chat. */
+export const SENDER_FILES_MAX = 24 * 1024 * 1024;
+const HOUR = 3600 * 1000;
+
+/**
+ * Makes room in a chat for a new file of `size` bytes from `from`. What a file weighs: its size once whole, its
+ * announced size for its first hour (pieces are coming), afterwards only the pieces that came; one unfinished
+ * after a day is given up. Over SENDER_FILES_MAX the sender's own oldest go; over CONV_FILES_MAX, the oldest of
+ * whoever holds the most. A file that goes is marked dropped; the vault deletes its pieces.
+ */
+export function makeRoom(msgs, from, size, at) {
+  const senderOf = (y) => y.from || 'peer';
+  const live = msgs.filter((y) => y.dir === 'in' && y.file && !y.bad && !y.dropped);
+  for (const y of live) if (!y.done && at - y.ts > 24 * HOUR) y.dropped = true;
+  const weight = (y) => (y.done || at - y.ts < HOUR ? y.file.size : Math.min(y.file.size, (y.got || 0) * PART_BYTES));
+  const files = live.filter((y) => !y.dropped).sort((a, b) => a.ts - b.ts);
+  const me = from && msgs.some((y) => y.from) ? from : 'peer';
+  const sum = (arr) => arr.reduce((s, y) => s + weight(y), 0);
+  const own = files.filter((y) => senderOf(y) === me);
+  while (own.length && sum(own) + size > SENDER_FILES_MAX) {
+    const y = own.shift();
+    y.dropped = true;
+    files.splice(files.indexOf(y), 1);
+  }
+  while (files.length && sum(files) + size > CONV_FILES_MAX) {
+    const per = new Map();
+    for (const y of files) per.set(senderOf(y), (per.get(senderOf(y)) || 0) + weight(y));
+    const top = [...per].sort((a, b) => b[1] - a[1])[0][0];
+    const y = files.find((x) => senderOf(x) === top);
+    y.dropped = true;
+    files.splice(files.indexOf(y), 1);
+  }
+}
 
 /** A body's hash as a reply, reaction or vote names it: the first 16 bytes of SHA-256 of its UTF-8, in hex. */
 export async function bodyHash(body) {

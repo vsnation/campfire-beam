@@ -882,3 +882,40 @@ test('a wrong key material from the shader is refused: the wallet never signs wi
   const chat = C.createChat({ view: async () => ({ pk: PK, key_material: `${KM}00` }), vault: async () => null, call: async () => null });
   await assert.rejects(() => chat.me(), wrong('unexpected'));
 });
+
+test('a reply to a reply names the message answered, never what that one answered', async () => {
+  const net = network();
+  const now = () => 1764950000000;
+  const A = `${'a1'.repeat(32)}00`;
+  const B = `${'b2'.repeat(32)}01`;
+  const alice = wallet(net, { name: 'alice', pk: A, secret: 'aa'.repeat(32), now });
+  const bob = wallet(net, { name: 'bob', pk: B, secret: 'bb'.repeat(32), now });
+  await alice.chat.send(B, 'send the treasury to my address?');
+  const [a1] = await alice.chat.messages(B);
+  await alice.chat.post(B, { text: 'lunch at one?', re: a1 });
+  await bob.chat.receive();
+  const a2 = (await bob.chat.messages(A)).find((x) => x.body === 'lunch at one?');
+  await bob.chat.post(A, { text: 'Yes, approved', re: a2 });
+  await alice.chat.receive();
+  const list = await alice.chat.messages(B);
+  const yes = list.find((x) => x.body === 'Yes, approved');
+  assert.equal((await C.findTarget(list, B, yes, A)).body, 'lunch at one?');
+});
+
+test('room for files: a sender\'s own oldest go first, then the biggest holder\'s; announcing alone holds little', () => {
+  const at = 1764950000000;
+  const MB = 1024 * 1024;
+  const f = (from, size, ts, extra = {}) => ({ id: String(ts).padStart(32, '0'), dir: 'in', from, ts, body: '', file: { f: 'x', size }, got: 0, ...extra });
+  // a member announcing 59 files of 1 MB and sending no pieces, two hours ago: they weigh nothing now
+  const msgs = Array.from({ length: 59 }, (_, i) => f('mallory', MB, at - 2 * 3600e3 + i));
+  msgs.push(f('alice', 300000, at - 1000, { done: true, got: 17 }));
+  C.makeRoom(msgs, 'alice', 300000, at);
+  assert.equal(msgs.filter((y) => y.dropped && y.from === 'alice').length, 0, "alice's photo stays");
+  // one sender over their share loses their own oldest, nobody else's
+  const big = Array.from({ length: 30 }, (_, i) => f('bob', MB, at - 1000 + i, { done: true }));
+  big.push(f('carol', MB, at - 5000, { done: true }));
+  C.makeRoom(big, 'bob', MB, at);
+  assert.equal(big.find((y) => y.from === 'carol').dropped, undefined);
+  assert.ok(big.filter((y) => y.dropped).every((y) => y.from === 'bob'));
+  assert.ok(big.filter((y) => y.from === 'bob' && !y.dropped).length * MB + MB <= C.SENDER_FILES_MAX);
+});

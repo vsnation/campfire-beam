@@ -27,7 +27,9 @@ const DIGITS_RE = /^[1-9][0-9]{0,17}$/;
 const KEY_RE = /^[0-9a-f]{64}0[01]$/;
 const RH_RE = /^[0-9a-f]{32}$/;
 // Characters that change how text around them reads (direction overrides and isolates, zero-width marks).
-const TRICKY_RE = /[\u200b-\u200f\u202a-\u202e\u2060-\u2069\ufeff]/g;
+const TRICKY = '[\\u200b-\\u200f\\u202a-\\u202e\\u2060-\\u2069\\ufeff]';
+const TRICKY_RE = new RegExp(TRICKY, 'g');
+const HAS_TRICKY = new RegExp(TRICKY); // no g flag: .test() keeps no position between calls
 /** Text with direction-changing and invisible marks removed (a file named invoice‮fdp.exe reads as what it is). */
 export const untricked = (s) => String(s).replace(TRICKY_RE, '');
 
@@ -143,8 +145,7 @@ export function parsePart(body) {
 /** A single emoji (or '' to take a reaction back): at most a few code points, no letters or digits. */
 export function cleanEmoji(e) {
   if (e === '') return '';
-  if (typeof e !== 'string' || chars(e) > 8 || e.length > 32 || TRICKY_RE.test(e)) return null;
-  TRICKY_RE.lastIndex = 0;
+  if (typeof e !== 'string' || chars(e) > 8 || e.length > 32 || HAS_TRICKY.test(e)) return null;
   return /^\p{Extended_Pictographic}/u.test(e) && !/[\p{L}\p{N}\s]/u.test(e) ? e : null;
 }
 
@@ -237,7 +238,25 @@ export function imageSize(b) {
   const u32 = (i) => ((b[i] << 24) >>> 0) + (b[i + 1] << 16) + (b[i + 2] << 8) + b[i + 3];
   const le16 = (i) => b[i] | (b[i + 1] << 8);
   if (b.length > 24 && b[0] === 0x89 && b[1] === 0x50) return { w: u32(16), h: u32(20) }; // PNG IHDR
-  if (b.length > 10 && b[0] === 0x47 && b[1] === 0x49) return { w: le16(6), h: le16(8) }; // GIF
+  if (b.length > 10 && b[0] === 0x47 && b[1] === 0x49) {
+    // GIF: the larger of the screen and the first frame (some decoders grow the canvas to the frame)
+    let w = le16(6);
+    let hh = le16(8);
+    let i = 13;
+    if (b[10] & 0x80) i += 3 * (1 << ((b[10] & 7) + 1));
+    while (i < b.length) {
+      if (b[i] === 0x21) {
+        i += 2;
+        while (i < b.length && b[i]) i += b[i] + 1;
+        i++;
+      } else if (b[i] === 0x2c && i + 9 < b.length) {
+        w = Math.max(w, le16(i + 1) + le16(i + 5));
+        hh = Math.max(hh, le16(i + 3) + le16(i + 7));
+        break;
+      } else break;
+    }
+    return { w, h: hh };
+  }
   if (b.length > 30 && b[8] === 0x57 && b[9] === 0x45) {
     // WebP: VP8 (lossy), VP8L (lossless) or VP8X (extended)
     const kind = String.fromCharCode(b[12], b[13], b[14], b[15]);
@@ -251,9 +270,20 @@ export function imageSize(b) {
     let i = 2;
     while (i + 9 < b.length) {
       if (b[i] !== 0xff) return null;
+      // fill bytes: any number of 0xFF before a marker
+      if (b[i + 1] === 0xff) {
+        i++;
+        continue;
+      }
       const m = b[i + 1];
+      // markers without a length: TEM, RST0-7, SOI, EOI
+      if (m === 0x01 || (m >= 0xd0 && m <= 0xd9)) {
+        i += 2;
+        continue;
+      }
       const len = u16(i + 2);
       if (m >= 0xc0 && m <= 0xcf && m !== 0xc4 && m !== 0xc8 && m !== 0xcc) return { w: u16(i + 7), h: u16(i + 5) };
+      if (len < 2) return null;
       i += 2 + len;
     }
   }

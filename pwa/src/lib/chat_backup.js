@@ -138,6 +138,10 @@ export function cleanChats(raw, now = Date.now()) {
       if (x.ts > now + MAX_SKEW_MS || x.ts < EARLIEST_TS || !sentOrReceived(x)) continue;
       ids.add(`${x.dir}:${x.id}`);
       delete x.imported; // the mark is ours to set, never the file's
+      // What a reply names (a body's hash) and when someone last reacted are worked out here, never taken from a
+      // file: a file could make a later real reply point at text it chose, or freeze someone's reaction.
+      delete x.h;
+      delete x.mts;
       msgs.push(x);
     }
     if (!msgs.length) continue;

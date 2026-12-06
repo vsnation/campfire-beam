@@ -105,7 +105,7 @@ export function findGroupsSheet(app) {
                 'div',
                 { class: 'row', 'data-testid': 'group-open-row', 'data-name': g.name },
                 groupAvatar(g.name),
-                h('span', { class: 'main' }, h('div', { class: 't', text: displayText(g.name) }), h('div', { class: 's', text: t('Members: {n}', { n: g.members }) })),
+                h('span', { class: 'main' }, h('div', { class: 't', text: groupName(g.name) }), h('div', { class: 's', text: t('Members: {n}', { n: g.members }) })),
                 inIt.has(g.gid)
                   ? h('span', { class: 'tag', text: t('Joined') })
                   : g.members >= g.maxMembers
@@ -123,6 +123,11 @@ export function findGroupsSheet(app) {
   }, { label: t('Find groups') });
 }
 
+/** A group's name as shown: never starting with "@", so no group reads as a person (the contract allows it). */
+export function groupName(name) {
+  return displayText(String(name || '')).replace(/^[\s@]+/, '') || '…';
+}
+
 /** An invite in the Messages list: who asked, and Join or Decline. */
 export function inviteRow(app, inv, onHide = () => {}) {
   const chat = chatOf(app);
@@ -130,7 +135,7 @@ export function inviteRow(app, inv, onHide = () => {}) {
     'div',
     { class: 'row invite', 'data-testid': 'group-invite', 'data-name': inv.name },
     groupAvatar(inv.name),
-    h('span', { class: 'main' }, h('div', { class: 't', text: displayText(inv.name) }), h('div', { class: 's', text: inv.byName ? t('{who} invited you', { who: at(inv.byName) }) : t('You are invited') })),
+    h('span', { class: 'main' }, h('div', { class: 't', text: groupName(inv.name) }), h('div', { class: 's', text: inv.byName ? t('{who} invited you', { who: at(inv.byName) }) : t('You are invited') })),
     inv.deleted
       ? null
       : secondary(t('Join'), () => change(chat, 'join', { gid: inv.gid }, { group: inv.name }), { 'data-testid': 'group-invite-join' }),
@@ -148,7 +153,7 @@ export function hiddenInvites(app) {
 
 function inviteMenu(app, chat, inv, onHide) {
   openSheet((close) => [
-    h('h2', { class: 'title', text: displayText(inv.name) }),
+    h('h2', { class: 'title', text: groupName(inv.name) }),
     h(
       'div',
       { class: 'card list chat-menu' },
@@ -188,7 +193,7 @@ export function groupThread(app, params = {}) {
   function drawHead() {
     const name = view ? view.group.name : params.name || '…';
     put(headAvatar, groupAvatar(name));
-    put(headName, displayText(name));
+    put(headName, groupName(name));
     put(headSub, icon('lock'), view ? t('{n} members · only they can read this', { n: view.members.length }) : t('Only members can read this'));
   }
   drawHead();
@@ -264,13 +269,13 @@ export function groupThread(app, params = {}) {
       rich.reacts,
     );
     const again = () => ((lastKeys = ''), render());
-    el.dataset.msgId = m.id;
+    el.dataset.msgId = `${m.owner}:${m.id}`;
     onHold(el, () => messageMenu(chat, key, m, { onReply: startReply, refresh: again, app }));
     swipeToReply(el, () => startReply(m));
     doubleTapReact(el, chat, key, m, again, app);
     if (rich.quote) {
       rich.quote.onclick = () => {
-        jumpTo(list, m.re);
+        jumpTo(list, m, rich.quote);
       };
     }
     return el;
@@ -375,7 +380,7 @@ export function groupThread(app, params = {}) {
     const myRole = view && me ? (view.members.find((x) => x.pk === me.pk) || { role: -1 }).role : -1;
     openSheet(
       (close) => [
-        h('div', { class: 'chat-menu-head' }, groupAvatar(name, 'big'), h('strong', { text: displayText(name) })),
+        h('div', { class: 'chat-menu-head' }, groupAvatar(name, 'big'), h('strong', { text: groupName(name) })),
         h(
           'div',
           { class: 'card list chat-menu' },

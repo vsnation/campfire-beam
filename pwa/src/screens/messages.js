@@ -26,7 +26,7 @@ import { chatVaultFor } from '../lib/chat_vault.js';
 import { displayText, BODY_MAX_CHARS } from '../lib/chat_proto.js';
 import { t, tk, dateLocale } from '../lib/i18n.js';
 import { exportChatsSheet, pickChatsFile } from './chat_backup_ui.js';
-import { groupAvatar, inviteRow, hiddenInvites, createGroupSheet, findGroupsSheet } from './chat_groups_ui.js';
+import { groupAvatar, groupName, inviteRow, hiddenInvites, createGroupSheet, findGroupsSheet } from './chat_groups_ui.js';
 import { richParts, richKey, messageMenu, onHold, replyBar, attachButton, voiceButton, formatText, swipeToReply, composerKeys, doubleTapReact, jumpTo, parseTip, startTip, forgetMedia } from './chat_rich_ui.js';
 
 const POLL_MS = 5000;
@@ -343,7 +343,7 @@ export default function messages(app) {
 
   /** Long press (or right click) on a chat in the list: delete it or block them without opening it. */
   function rowMenu(c) {
-    const who = c.group ? displayText(c.name || '') : c.name ? at(c.name) : t('No name now');
+    const who = c.group ? groupName(c.name) : c.name ? at(c.name) : t('No name now');
     openSheet((close) => [
       h('h2', { class: 'title', text: who }),
       h(
@@ -376,7 +376,7 @@ export default function messages(app) {
       h(
         'span',
         { class: 'main' },
-        h('span', { class: 'line' }, h('span', { class: 't', text: c.group ? displayText(c.name || '') : c.name ? at(c.name) : t('No name now') }), h('span', { class: 'when', text: c.lastTs ? listTime(c.lastTs) : '' })),
+        h('span', { class: 'line' }, h('span', { class: 't', text: c.group ? groupName(c.name) : c.name ? at(c.name) : t('No name now') }), h('span', { class: 'when', text: c.lastTs ? listTime(c.lastTs) : '' })),
         h('span', { class: 'line' }, h('span', { class: 's' }, c.lastDir === 'out' && c.lastTs ? h('span', { class: 'you', text: `${t('You')}: ` }) : null, text || (c.group && !c.lastTs ? t('No messages yet') : '')), c.blocked ? h('span', { class: 'tag', text: t('Blocked') }) : unread ? h('span', { class: 'badge', 'data-testid': 'chat-unread', text: String(unread) }) : null),
       ),
     );
@@ -590,13 +590,13 @@ export function chatThread(app, params = {}) {
       rich.reacts,
     );
     const again = () => ((lastKeys = ''), render());
-    el.dataset.msgId = m.id;
+    el.dataset.msgId = `${m.owner}:${m.id}`;
     onHold(el, () => messageMenu(chat, pk, m, { onReply: startReply, refresh: again, app }));
     swipeToReply(el, () => startReply(m));
     doubleTapReact(el, chat, pk, m, again, app);
     if (rich.quote) {
       rich.quote.onclick = () => {
-        jumpTo(list, m.re);
+        jumpTo(list, m, rich.quote);
       };
     }
     return el;

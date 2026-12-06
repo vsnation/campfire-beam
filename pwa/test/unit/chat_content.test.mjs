@@ -56,6 +56,14 @@ test('an image\'s size is read from its bytes', () => {
   assert.deepEqual(X.imageSize(jpg), { w: 200, h: 300 });
   const gif = Uint8Array.from([0x47, 0x49, 0x46, 0x38, 0x39, 0x61, 0x10, 0, 0x20, 0, 0, 0]);
   assert.deepEqual(X.imageSize(gif), { w: 16, h: 32 });
+  // a 1x1 screen with a huge first frame: the frame counts
+  const gif2 = Uint8Array.from([0x47, 0x49, 0x46, 0x38, 0x39, 0x61, 1, 0, 1, 0, 0, 0, 0, 0x2c, 0, 0, 0, 0, 0xff, 0xff, 0xff, 0xff, 0, 0]);
+  assert.deepEqual(X.imageSize(gif2), { w: 65535, h: 65535 });
+  // JPEG fill bytes before the frame marker are skipped, not read as a length
+  const jpg2 = Uint8Array.from([0xff, 0xd8, 0xff, 0xff, 0xff, 0xc0, 0, 11, 8, 0xff, 0xff, 0xff, 0xff, 3, 0, 0, 0]);
+  assert.deepEqual(X.imageSize(jpg2), { w: 65535, h: 65535 });
+  // the reaction check refuses every time, not every other time
+  for (let i = 0; i < 4; i++) assert.equal(X.cleanEmoji('👍\u202e'), null);
 });
 
 test('files are recognised by their bytes, never by the sender\'s word', () => {
