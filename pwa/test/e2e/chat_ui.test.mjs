@@ -278,6 +278,27 @@ test('a conversation: formatting, quotes, reactions, a poll; swipe to reply; the
   const iconBox = await page.locator(`${tid('chat-tip')} svg`).first().boundingBox();
   assert.ok(iconBox.width <= 24, 'the tip icon is icon-sized');
   await shot(page, 'chatui-06-tips');
+  // A tip addressed to this wallet: worded as their word, and a tap opens Activity, where what arrived is
+  await page.evaluate(async (peer) => {
+    const { openedChatVault } = await import('./lib/chat_vault.js');
+    const { chatFor } = await import('./lib/chat.js');
+    const { wallet } = await import('./lib/wallet.js');
+    const mine = (await chatFor(wallet.session, { vault: async () => openedChatVault() }).me()).pk;
+    await openedChatVault().change(async (tx) => {
+      const c = await tx.conv(peer);
+      c.msgs.push({ id: 'd'.repeat(32), dir: 'in', ts: Date.now(), body: '', tip: { amount: '1000000000', aid: 0, to: mine } });
+      tx.index.convs[peer] = { ...tx.index.convs[peer], lastTs: Date.now() };
+    });
+  }, PEER);
+  await page.waitForFunction(() => document.querySelectorAll('[data-testid="chat-tip"]').length === 3, null, { timeout: 15000 });
+  const mineCard = page.locator(`${tid('chat-tip')}.tip-open`);
+  assert.equal(await mineCard.count(), 1, 'only the tip to me opens Activity');
+  assert.match(await mineCard.textContent(), /Not checked/);
+  await shot(page, 'chatui-06b-tip-to-me');
+  await mineCard.click();
+  await waitScreen(page, 'activity');
+  await page.evaluate((pk) => window.__campfire.go('chatThread', { pk, name: 'carol' }), PEER);
+  await waitScreen(page, 'chatThread');
   // A chat in the list: a long press (a right click here) offers Delete and Block without opening it.
   await page.evaluate(() => window.__campfire.go('messages'));
   await waitScreen(page, 'messages');
