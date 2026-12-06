@@ -212,11 +212,13 @@ function attachment(chat, conv, m, refresh, nameOf, app = null) {
       // Mine: what the payment is doing now, read from the wallet (a payment can still fail or be cancelled).
       const s = h('span', { class: 's', text: t('Sent from your wallet') });
       // followed while the card is on screen, until the payment is final (completed, cancelled or failed)
+      let unknown = 0; // a payment this wallet does not know (a chat brought in from a file): asked a few times only
       const follow = () =>
         wallet.txStatus(m.tip.txId).then(
           (tx) => {
             if (tx) s.textContent = txStatusText(tx);
-            if (s.isConnected && !(tx && [2, 3, 4].includes(Number(tx.status)))) setTimeout(follow, 5000);
+            else unknown++;
+            if (s.isConnected && unknown < 3 && !(tx && [2, 3, 4].includes(Number(tx.status)))) setTimeout(follow, 5000);
           },
           () => s.isConnected && setTimeout(follow, 15000),
         );
@@ -228,7 +230,9 @@ function attachment(chat, conv, m, refresh, nameOf, app = null) {
       // a tap opens the payment itself: its status, the 12-hour wait and Cancel while the other side has not accepted
       const open = async () => {
         const tx = await wallet.txStatus(m.tip.txId).catch(() => null);
-        app.go('txStatus', { txId: m.tip.txId, amount: BigInt(m.tip.amount), assetId: aid, fee: tx && tx.fee != null ? BigInt(tx.fee) : 0n, address: (tx && tx.receiver) || '' });
+        // the payment's own figures where the wallet has them (a chat message is only its sender's word)
+        const value = tx && tx.value != null && /^[0-9]+$/.test(String(tx.value)) ? BigInt(tx.value) : BigInt(m.tip.amount);
+        app.go('txStatus', { txId: m.tip.txId, amount: value, assetId: aid, fee: tx && tx.fee != null ? BigInt(tx.fee) : 0n, address: (tx && tx.receiver) || '' });
       };
       return fbRow({ class: 'tip tip-open', type: 'button', 'data-testid': 'chat-tip', 'aria-label': t('{amount}: open the payment', { amount }), onclick: open }, icon('send'), h('strong', { text: amount }), s, icon('chevron'));
     }
@@ -375,7 +379,7 @@ export function messageMenu(chat, conv, m, { onReply, refresh, app = null }) {
       'div',
       { class: 'card list chat-menu' },
       fbRow({ class: 'row', type: 'button', 'data-testid': 'chat-reply', onclick: () => (close(), onReply(m)) }, icon('reply'), h('span', { class: 'main', text: t('Reply') })),
-      m.body ? fbRow({ class: 'row', type: 'button', 'data-testid': 'chat-copy', onclick: () => (close(), copyText(m.body, t('Copied'))) }, icon('copy'), h('span', { class: 'main', text: t('Copy text') })) : null,
+      m.body ? h('button', { class: 'row', type: 'button', 'data-testid': 'chat-copy', onclick: () => (close(), copyText(m.body, t('Copied'))) }, icon('copy'), h('span', { class: 'main', text: t('Copy text') })) : null,
       fbRow({ class: 'row danger', type: 'button', 'data-testid': 'chat-delete-msg', onclick: async () => {
         close();
         await chat.deleteMessage(conv, m.id, m.dir, m.from).catch((x) => toast(x.message));
@@ -450,6 +454,8 @@ export function onHold(el, fn) {
   el.addEventListener('touchcancel', () => {
     settle();
     from = null;
+    if (lift) lift();
+    lift = null;
     if (held) setTimeout(() => (held = false), 400);
   }, { passive: true });
   // The tap a finger makes when it lets go after a long press is not a tap: swallowed.
@@ -1110,7 +1116,8 @@ export function doubleTapReact(el, chat, conv, m, refresh, app = null) {
     last = { x: s.x, y: s.y, t: touchedAt };
     // An iPhone feels a tap only on a native switch: one waits under the finger for the second tap, which then
     // lands on it (a tick) and is the double tap. Put out only once this first tap's own click has gone by (that
-    // click would land on it and count as the second tap); gone after the double-tap time, or once used.
+    // click would land on it and count as the second tap); gone after the double-tap time, or once used. No click
+    // (the page busy, or the tap swallowed), no switch: the double tap still works, without the tick.
     disarm();
     if (!isIos()) return;
     const at = { x: s.x, y: s.y, t: touchedAt };
@@ -1118,7 +1125,6 @@ export function doubleTapReact(el, chat, conv, m, refresh, app = null) {
     const arm = () => {
       if (armed || last !== null && last.t !== at.t) return;
       armed = true;
-      el.removeEventListener('click', arm);
       const left = TAP_MS - (Date.now() - at.t);
       if (left < 60) return;
       disarm = armTick(at.x, at.y, left, () => {
@@ -1127,8 +1133,8 @@ export function doubleTapReact(el, chat, conv, m, refresh, app = null) {
         fire(at.x, at.y);
       });
     };
+    // (no timed fallback: a click arriving late would land on the switch and count as a second tap)
     el.addEventListener('click', () => setTimeout(arm, 0), { once: true });
-    setTimeout(arm, 120);
   });
   el.addEventListener('dblclick', (e) => {
     // Made by a finger: counted above. Kept for the whole page, as the bubble may have been drawn again since.
@@ -1156,8 +1162,13 @@ export function stickToNewest(el) {
   // growing, or the browser putting the scroll back at the top after a screen change, does not.
   let touchedAt = 0;
   const touched = () => (touchedAt = Date.now());
+  const openedAt = Date.now();
   const onScroll = () => {
-    if (Date.now() - Math.max(touchedAt, scrollIntentUntil - 1000) > 1000) {
+    // Just after it opens, a scroll nobody made (the browser putting it back at the top after a screen change)
+    // is undone; after that every scroll counts, made with a finger, a wheel, a key, a screen reader or a tap
+    // on the iPhone's status bar.
+    const input = Date.now() - Math.max(touchedAt, scrollIntentUntil - 1000) <= 1000;
+    if (!input && Date.now() - openedAt < 1500) {
       if (stick && !atBottom()) window.scrollTo(0, doc.scrollHeight);
       return;
     }
