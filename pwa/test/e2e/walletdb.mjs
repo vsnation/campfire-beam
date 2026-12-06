@@ -12,8 +12,8 @@ import { homedir } from 'node:os';
 import { join, dirname } from 'node:path';
 import { randomBytes, createHash } from 'node:crypto';
 
-export const BEAM_CLI = process.env.BEAM_WALLET_CLI || join(homedir(), 'Desktop', 'Beam', 'beam-core-build', 'out', 'macos-arm64', 'beam-wallet');
-export const WANT_CORE = '7.5.14493';
+export const BEAM_CLI = process.env.BEAM_WALLET_CLI || join(homedir(), 'Desktop', 'Beam', 'beam-native', 'build', 'wallet', 'cli', 'beam-wallet');
+export const WANT_CORE = '7.5.14548'; // the core the web engine is built from (lib/engine.js)
 
 export function cliVersion(scratch) {
   if (!existsSync(BEAM_CLI)) return null;
