@@ -13,7 +13,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { webkit, devices } from 'playwright-core';
 import { startServer, launch, recordedPage, waitScreen, shot, sleep, PWA } from './harness.mjs';
-import { createWallet, waitHome } from './flows.mjs';
+import { createWallet, waitHome, waitSynced } from './flows.mjs';
 
 const PORT = 8824;
 const tid = (id) => `[data-testid="${id}"]`;
@@ -80,7 +80,8 @@ const closeSheets = (page) => page.evaluate(() => document.querySelectorAll('.ov
 async function openThread(ctx, label) {
   const { page, rec } = await recordedPage(ctx, { label });
   await page.goto(srv.url);
-  await createWallet(page, { password: `gest-${Math.random().toString(36).slice(2, 10)}` });
+  const password = `gest-${Math.random().toString(36).slice(2, 10)}`;
+  await createWallet(page, { password });
   await waitHome(page, { timeout: 10 * 60000 });
   await page.evaluate(() => window.__campfire.go('messages'));
   await waitScreen(page, 'messages');
@@ -115,9 +116,13 @@ async function openThread(ctx, label) {
   await page.evaluate((pk) => window.__campfire.go('chatThread', { pk, name: 'carol' }), PEER);
   await waitScreen(page, 'chatThread');
   await page.waitForFunction(() => document.querySelectorAll('[data-testid="chat-msg"]').length === 14, null, { timeout: 30000 });
+  // a chat opens at its newest messages, and stays there while it grows (here the "no name" note comes later)
+  await sleep(1500);
+  const at = await page.evaluate(() => [Math.round(window.innerHeight + window.scrollY), document.documentElement.scrollHeight]);
+  assert.ok(at[0] >= at[1] - 4, `${label}: opens at the newest messages (${at})`);
   await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
   await sleep(400);
-  return { page, rec };
+  return { page, rec, password };
 }
 
 for (const engine of ENGINES) {
@@ -332,6 +337,61 @@ test('a computer: keyboard and mouse in a chat', { timeout: 20 * 60000 }, async 
     assert.equal(await overlays(page), 1);
     assert.deepEqual(rec.errors, [], 'no page errors');
     assert.deepEqual(rec.csp, [], 'no CSP violations');
+  } finally {
+    await browser.close();
+  }
+});
+
+// A tip from a chat: "/tip" fills the wallet's own Send; after the review and the password, the wallet goes back to
+// the chat it began in (not a payment screen), says the tip is on its way, and the chat is told of it. Stood in
+// for: the money moving (wallet.send) and the chain's answers about names; the screens, the review, the password
+// and the way back are the app's own.
+test('a tip returns to the chat it began in', { timeout: 25 * 60000 }, async () => {
+  const browser = await launch();
+  const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, locale: 'en-GB', hasTouch: true, isMobile: true });
+  try {
+    const { page, rec, password } = await openThread(ctx, 'gestures-tip');
+    const ADDR = '3f25d94eac4a95f4ff2b764f844aa588254982c6bcc83e02f157218d698c9df9477';
+    await page.evaluate(async ({ peer, addr }) => {
+      const { chatFor } = await import('./lib/chat.js');
+      const { wallet } = await import('./lib/wallet.js');
+      const { openedChatVault } = await import('./lib/chat_vault.js');
+      const svc = chatFor(wallet.session, { vault: async () => openedChatVault() });
+      svc.lookupPk = async (pk) => (pk === peer ? { pk: peer, name: 'carol', addr } : null);
+      window.__posted = [];
+      svc.post = async (conv, opts) => (window.__posted.push({ conv, tip: opts.tip && { amount: opts.tip.amount, to: opts.tip.to, txId: opts.tip.txId } }), { id: 'x', state: 'sent' });
+      window.__sends = 0;
+      wallet.send = async () => (window.__sends++, 'ab'.repeat(16));
+    }, { peer: PEER, addr: ADDR });
+    await page.evaluate(() => document.querySelectorAll('[data-testid="chat-compose"], [data-testid="chat-send"]').forEach((x) => (x.disabled = false)));
+    await page.fill(tid('chat-compose'), '/tip 0.0001');
+    await page.locator(tid('chat-send')).tap();
+    await waitScreen(page, 'send');
+    assert.equal(await page.inputValue(tid('send-amount')), '0.0001', 'the tip fills Send');
+    // the review (as Send opens it once the amount and fee are checked: this wallet holds nothing to check against)
+    await page.evaluate((addr) => window.__campfire.go('review', { address: addr, amount: 10000n, fee: 100000n, assetId: 0, type: 'regular' }), ADDR);
+    await waitScreen(page, 'review');
+    assert.match(await page.textContent(tid('review-chat-tip')), /back in the chat/);
+    assert.equal(await page.evaluate(() => window.__sends), 0, 'nothing sent before the approval');
+    await waitSynced(page);
+    await page.click(tid('confirm-send'));
+    await page.waitForSelector(tid('auth-pw'), { timeout: 20000 });
+    await page.fill(tid('auth-pw'), password);
+    await page.click(tid('auth-submit'));
+    // back in the chat it began in, with a word that it is on its way
+    await waitScreen(page, 'chatThread', 20000);
+    assert.equal(await page.evaluate(() => window.__sends), 1, 'sent once, after the password');
+    await page.waitForFunction(() => /on its way/.test(document.querySelector('.toast')?.textContent || ''), null, { timeout: 5000 });
+    await page.waitForFunction(() => window.__posted.length === 1, null, { timeout: 10000 });
+    assert.deepEqual(await page.evaluate(() => window.__posted[0]), { conv: PEER, tip: { amount: '10000', to: PEER, txId: 'ab'.repeat(16) } }, 'the chat is told of it');
+    // at the newest messages, where the tip's card appears (not at the top of the chat)
+    await sleep(1200);
+    const at = await page.evaluate(() => [Math.round(window.innerHeight + window.scrollY), document.documentElement.scrollHeight]);
+    assert.ok(at[0] >= at[1] - 4, `the chat is shown at its newest messages (${at})`);
+    await shot(page, 'gestures-tip-back-in-chat');
+    // Back from the chat goes to the list of chats, not to Send or the review
+    assert.deepEqual(await page.evaluate(() => window.__campfire.backStack()), ['home', 'messages']);
+    assert.deepEqual(rec.errors, [], 'no page errors');
   } finally {
     await browser.close();
   }

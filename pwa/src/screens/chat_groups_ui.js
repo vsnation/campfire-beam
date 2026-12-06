@@ -14,7 +14,7 @@ import { displayText, BODY_MAX_CHARS, groupTo } from '../lib/chat_proto.js';
 import { tapFeedback } from '../lib/haptics.js';
 import { t, dateLocale } from '../lib/i18n.js';
 import { chatOf, why, at, avatar, poller, dayLabel, TICKS, TICK_WORDS, GROUP_MS } from './messages.js';
-import { richParts, richKey, messageMenu, onHold, replyBar, attachButton, voiceButton, formatText, swipeToReply, composerKeys, commandHints, looksLikeTip, doubleTapReact, jumpTo, parseTip, startTip } from './chat_rich_ui.js';
+import { richParts, richKey, messageMenu, onHold, replyBar, attachButton, voiceButton, formatText, swipeToReply, composerKeys, commandHints, looksLikeTip, stickToNewest, doubleTapReact, jumpTo, parseTip, startTip } from './chat_rich_ui.js';
 
 // A new group's room: every message goes to each member's address, so a large group makes each message slow
 // to send. The contract allows 500; a group can be enlarged later by its admins.
@@ -425,11 +425,13 @@ export function groupThread(app, params = {}) {
   });
   const reload = setInterval(() => alive && load(), 30000);
   render().then(() => window.scrollTo(0, document.documentElement.scrollHeight));
+  const unstick = stickToNewest(el);
   load(true);
   return {
     el,
     destroy() {
       alive = false;
+      unstick();
       stop();
       clearInterval(reload);
     },

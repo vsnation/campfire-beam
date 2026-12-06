@@ -12,7 +12,7 @@
  *     person; a name paid before says whether its owner is the same (a node could lie: audit D-1).
  */
 import { h, shorten, put } from '../lib/dom.js';
-import { screen, primary, notice, textButton } from '../lib/ui.js';
+import { screen, primary, notice, textButton, toast } from '../lib/ui.js';
 import { formatAmount } from '../lib/amount.js';
 import { wallet, sendModeFor } from '../lib/wallet.js';
 import { confirmIdentity } from '../lib/auth_ui.js';
@@ -59,6 +59,14 @@ export default function review(app, p) {
       app.chatTip = null;
       if (tip && tip.addr === p.address && Number(p.assetId) === tip.aid) {
         import('./messages.js').then(({ chatOf }) => chatOf(app).post(tip.conv, { tip: { amount: String(p.amount), aid: tip.aid, to: tip.to, txId }, ...(tip.re ? { re: tip.re } : {}) })).catch(() => {});
+        // Back to the chat it began in, as a messenger does: the tip's card there follows the payment's status
+        // (Activity has it too). A payment the other side must accept says to keep the app open meanwhile.
+        if (tip.back && app.has(tip.back.name)) {
+          const amountText = `${formatAmount(p.amount)} ${unit}`;
+          app.go(tip.back.name, tip.back.params);
+          toast(mode.receiverMustBeOnline ? t('{amount} is on its way. Keep Beam PWA open until it completes; the chat shows how it goes.', { amount: amountText }) : t('{amount} is on its way; the chat shows how it goes.', { amount: amountText }), 6000);
+          return;
+        }
       }
       app.go('txStatus', { txId, amount: p.amount, fee: p.fee, assetId: p.assetId, address: p.address, mustBeOnline: mode.receiverMustBeOnline }, { replace: true });
     } catch (e) {
@@ -84,7 +92,7 @@ export default function review(app, p) {
       note ? h('div', { class: 'kv' }, h('span', { class: 'k', text: t('Note (only you see it)') }), h('span', { class: 'v', 'data-testid': 'review-note', text: note })) : null,
     ),
     notice('info', mode.explanation, mode.receiverMustBeOnline ? ` ${t('Keep Beam PWA open until it completes. If nobody accepts it, it is cancelled and the money stays yours.')}` : ''),
-    app.chatTip && app.chatTip.addr === p.address && Number(p.assetId) === app.chatTip.aid ? h('p', { class: 'small center', 'data-testid': 'review-chat-tip', text: t('Once it is sent, the chat you came from shows it too.') }) : null,
+    app.chatTip && app.chatTip.addr === p.address && Number(p.assetId) === app.chatTip.aid ? h('p', { class: 'small center', 'data-testid': 'review-chat-tip', text: t('Once it is sent, you are back in the chat, which shows it.') }) : null,
     msg,
   );
   return { el };

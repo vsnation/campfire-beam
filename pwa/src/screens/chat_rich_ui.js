@@ -1087,6 +1087,35 @@ export function doubleTapReact(el, chat, conv, m, refresh, app = null) {
   });
 }
 
+/**
+ * Keeps a chat at its newest messages while the person is there, as messengers do: whatever grows it a moment
+ * after it opens or after a send (a photo decoded, a notice, a card, a new message) keeps the bottom in view.
+ * Scrolled up to read older ones, it is left alone. Returns a function that stops it (the screen's destroy).
+ */
+export function stickToNewest(el) {
+  const doc = document.documentElement;
+  const atBottom = () => window.innerHeight + window.scrollY >= doc.scrollHeight - 120;
+  let stick = true; // it opens at the newest messages
+  let lastHeight = doc.scrollHeight;
+  const onScroll = () => {
+    // a scroll the page made itself because it grew is not the person leaving the bottom
+    if (doc.scrollHeight !== lastHeight) return;
+    stick = atBottom();
+  };
+  const follow = () => {
+    const grew = doc.scrollHeight !== lastHeight;
+    lastHeight = doc.scrollHeight;
+    if (grew && stick) window.scrollTo(0, doc.scrollHeight);
+  };
+  window.addEventListener('scroll', onScroll, { passive: true });
+  const ro = typeof ResizeObserver === 'function' ? new ResizeObserver(follow) : null;
+  if (ro) ro.observe(el);
+  return () => {
+    window.removeEventListener('scroll', onScroll);
+    if (ro) ro.disconnect();
+  };
+}
+
 /** Tapping a quote goes to the message it quotes, and lights it up for a moment. */
 export function jumpTo(list, m, quoteEl = null) {
   // Only to the very message the quote shows (its sender and id): never to another one sharing the id.
@@ -1130,6 +1159,8 @@ export function parseTip(text) {
 export function startTip(app, conv, person, amount, aid = 0, re = null) {
   const addr = String(person.addr).replace(/^0+(?=.)/, '');
   app.sendDraft = { address: addr, amount, assetId: aid, note: '' };
-  app.chatTip = { conv, addr, aid, to: person.pk, ...(re ? { re } : {}) };
+  // back: the chat this began in (a person's or a group's), where the wallet returns once the payment has gone
+  const back = app.currentName ? { name: app.currentName, params: { ...(app.params || {}) } } : null;
+  app.chatTip = { conv, addr, aid, to: person.pk, ...(re ? { re } : {}), ...(back ? { back } : {}) };
   app.go('send');
 }

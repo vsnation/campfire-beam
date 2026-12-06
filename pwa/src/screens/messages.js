@@ -28,7 +28,7 @@ import { tapFeedback } from '../lib/haptics.js';
 import { t, tk, dateLocale } from '../lib/i18n.js';
 import { exportChatsSheet, pickChatsFile } from './chat_backup_ui.js';
 import { groupAvatar, groupName, inviteRow, hiddenInvites, createGroupSheet, findGroupsSheet } from './chat_groups_ui.js';
-import { richParts, richKey, messageMenu, onHold, replyBar, attachButton, voiceButton, formatText, swipeToReply, composerKeys, commandHints, looksLikeTip, doubleTapReact, jumpTo, parseTip, startTip, forgetMedia } from './chat_rich_ui.js';
+import { richParts, richKey, messageMenu, onHold, replyBar, attachButton, voiceButton, formatText, swipeToReply, composerKeys, commandHints, looksLikeTip, stickToNewest, doubleTapReact, jumpTo, parseTip, startTip, forgetMedia } from './chat_rich_ui.js';
 
 const POLL_MS = 5000;
 const QUOTE_DEBOUNCE_MS = 400;
@@ -798,11 +798,13 @@ export function chatThread(app, params = {}) {
   // Ticks change when delivery notes arrive (the poller stores them): redrawn on the same beat.
   const redraw = setInterval(() => alive && render(), POLL_MS);
   render().then(scrollDown);
+  const unstick = stickToNewest(el);
   if (window.matchMedia('(pointer: fine)').matches) focusSoon(box); // i18n-ignore: a CSS media query
   return {
     el,
     destroy() {
       alive = false;
+      unstick();
       stop();
       clearInterval(redraw);
     },

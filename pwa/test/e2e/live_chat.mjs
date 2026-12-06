@@ -451,10 +451,9 @@ try {
     await A.waitForSelector(tid('auth-pw'), { timeout: 20000 });
     await A.fill(tid('auth-pw'), PW.get(A));
     await A.click(tid('auth-submit'));
+    // after the approval the wallet goes back to the chat the tip began in, which shows it
+    await waitScreen(A, 'chatThread', 60000);
     await waitTx(A, (t) => !seen.has(t.txId), 'A tip');
-    await openMessages(A);
-    await A.click(`[data-testid="chat-row"][data-name="${nameB}"]`);
-    await waitScreen(A, 'chatThread');
     await A.waitForSelector(tid('chat-tip'), { timeout: 120000 });
     log('A: the tip went through Send and its approval, and the chat shows it');
     await openMessages(B);

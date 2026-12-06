@@ -25695,6 +25695,22 @@
       "unit"
     ]
   },
+  "{amount} is on its way. Keep Beam PWA open until it completes; the chat shows how it goes.": {
+    "where": [
+      "screens/review.js"
+    ],
+    "placeholders": [
+      "amount"
+    ]
+  },
+  "{amount} is on its way; the chat shows how it goes.": {
+    "where": [
+      "screens/review.js"
+    ],
+    "placeholders": [
+      "amount"
+    ]
+  },
   "Review payment": {
     "where": [
       "screens/review.js",
@@ -25717,7 +25733,7 @@
       "screens/review.js"
     ]
   },
-  "Once it is sent, the chat you came from shows it too.": {
+  "Once it is sent, you are back in the chat, which shows it.": {
     "where": [
       "screens/review.js"
     ]
