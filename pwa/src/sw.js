@@ -104,6 +104,14 @@ const LOADER_NAME = self.location.pathname.split('/').pop();
 let stateCache = null;
 let ownNodeCache; // the person's own node "host:port", null for BEAM's pool; undefined until read
 let updateRun = null;
+let updateRunOnly = false;
+
+// The keys that let a reloaded page open the wallet again (lib/session_resume.js): in this worker's memory only,
+// never in any storage, so nothing on disk opens anything; gone when the browser stops this worker (the app
+// closed or asleep). Each is handed out once and forgotten; a page drops its own at every lock.
+const RESUME_MAX = 8;
+const RESUME_TAB = /^[0-9a-f]{32}$/;
+const resumeHeld = new Map(); // tab -> { key: ArrayBuffer(32), until }
 // Every read-modify-write of the loader's state (apply-update, discard-update, a check's staging and
 // pending writes): one at a time, so no write is lost and cleanup never deletes a copy still in use.
 let stateTurn = Promise.resolve();
@@ -576,8 +584,26 @@ self.addEventListener('message', (event) => {
     event.waitUntil(self.skipWaiting());
     return;
   }
+  if (type === 'resume-touch') return; // the open app keeping this worker (and a held key) alive
   const port = event.ports && event.ports[0];
   if (!port) return;
+  if (type === 'resume-hold' || type === 'resume-take' || type === 'resume-drop') {
+    const tab = typeof event.data.tab === 'string' && RESUME_TAB.test(event.data.tab) ? event.data.tab : null;
+    if (!tab) return port.postMessage({ result: 'refused' });
+    if (type === 'resume-hold') {
+      const key = event.data.key;
+      const until = Number(event.data.until);
+      if (!(key instanceof ArrayBuffer) || key.byteLength !== 32 || !Number.isFinite(until)) return port.postMessage({ result: 'refused' });
+      resumeHeld.delete(tab);
+      resumeHeld.set(tab, { key, until: Math.min(until, Date.now() + 3600000) });
+      while (resumeHeld.size > RESUME_MAX) resumeHeld.delete(resumeHeld.keys().next().value);
+      return port.postMessage({ result: 'held' });
+    }
+    const held = resumeHeld.get(tab);
+    resumeHeld.delete(tab);
+    if (type === 'resume-drop') return port.postMessage({ result: 'dropped' });
+    return port.postMessage(held && Date.now() < held.until ? { result: 'ok', key: held.key } : { result: 'none' });
+  }
   event.waitUntil(
     (async () => {
       try {
@@ -588,7 +614,7 @@ self.addEventListener('message', (event) => {
             api: LOADER_API,
             // What this loader can do beyond its LOADER_API level, for a page to offer it only then
             // (a new message is not a reason to raise LOADER_API: that would tie the release to its address).
-            features: ['discard-update', 'only-chosen'],
+            features: ['discard-update', 'only-chosen', 'resume-hold'],
             compat: LOADER_COMPAT,
             current: st.current && st.current.version,
             currentFrom: (st.current && st.current.from) || null,
@@ -605,8 +631,12 @@ self.addEventListener('message', (event) => {
           // One check at a time; every page that asks hears its progress and its answer.
           const added = Array.isArray(event.data.added) ? event.data.added.slice(0, MAX_ADDED_SOURCES) : [];
           const only = event.data.only === true;
+          // A check under way with the public copies the other way round is let finish first: a check asked
+          // with them off never joins one that asks them.
+          while (updateRun && updateRunOnly !== only) await updateRun.catch(() => {});
           if (event.data.progress === true) updateListeners.add(port);
           if (!updateRun) {
+            updateRunOnly = only;
             updateRun = checkUpdate({ added, only, progress: (p) => updateListeners.forEach((l) => l.postMessage({ progress: p })) }).finally(() => {
               updateRun = null;
               updateListeners.clear();

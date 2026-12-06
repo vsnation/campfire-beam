@@ -99,6 +99,8 @@ export default function settings(app) {
   const onlySw = h('input', { type: 'checkbox', class: 'switch', role: 'switch', 'aria-label': t('Also ask the public copies'), 'data-testid': 'update-public-switch', checked: !app.updates.onlyChosen() });
   onlySw.addEventListener('change', () => {
     app.updates.setOnlyChosen(!onlySw.checked);
+    // What was kept, not what was tapped: a device that refuses to store it keeps asking the copies, and says so.
+    onlySw.checked = !app.updates.onlyChosen();
     toast(onlySw.checked ? t('Checks also ask GitHub and jsDelivr.') : t("Checks ask only this app's address and the one you added."));
   });
   const publicRow = h(

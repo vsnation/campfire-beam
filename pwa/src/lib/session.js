@@ -57,7 +57,7 @@ async function opened(app, record, dbPass) {
   app.prefs = await loadPrefs(record);
   rememberOpened(app);
   // a reload of this tab opens it again, within the auto-lock time (session_resume.js)
-  await sealResume(record.id, dbPass).catch(() => {});
+  await sealResume(record.id, dbPass, { still: () => app.dbPass === dbPass && app.record === record }).catch(() => {});
 }
 
 /**

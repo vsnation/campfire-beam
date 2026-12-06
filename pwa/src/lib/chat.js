@@ -787,7 +787,10 @@ export function createChat(deps0) {
         const n = Number(c && c.unread) || 0;
         if (!n || idx.blocked[key]) continue;
         total += n;
-        convs[key] = { unread: n, name: c.name || null, lastText: c.lastText || '', lastTs: c.lastTs || 0, group: P.isGroupTo(key) };
+        // known: a group joined, or a person this wallet has written to; a stranger's words are not shown outside
+        // the chat (only that they wrote).
+        const group = P.isGroupTo(key);
+        convs[key] = { unread: n, name: c.name || null, lastText: c.lastText || '', lastTs: c.lastTs || 0, group, known: group || c.wrote === true };
       }
       return { total, convs };
     },
@@ -1210,7 +1213,7 @@ export function createChat(deps0) {
           old.ts = ts;
         } else c.msgs.push({ id, dir: 'out', ts, body, state: 'sending', h: await bodyHash(body) });
         const cur = tx.index.convs[pk] || { unread: 0 };
-        tx.index.convs[pk] = { ...cur, name: peer.name, display: peer.display, lastTs: ts, lastText: plainText(body).slice(0, 200), lastDir: 'out' };
+        tx.index.convs[pk] = { ...cur, name: peer.name, display: peer.display, lastTs: ts, lastText: plainText(body).slice(0, 200), lastDir: 'out', wrote: true };
       }, ts);
       let state = 'sent';
       try {
@@ -1230,16 +1233,18 @@ export function createChat(deps0) {
     /**
      * Reads what arrived since last time, keeps what passes every check, answers each message with a
      * delivery note. Resolves with {added: [{pk, id}], read: n, more}: more is true until a read comes back empty.
+     * acks: false (the watcher that reads while no chat is open, screens/chat_news_ui.js): no delivery notes now;
+     * they go when the chat is opened (markRead), so a reader of this wallet's notes cannot tell it is open.
      */
-    receive() {
+    receive({ acks = true } = {}) {
       // One at a time: two screens' pollers must not read (and delete) from the same position at once.
-      const run = receiving.then(() => receiveOnce());
+      const run = receiving.then(() => receiveOnce({ acks }));
       receiving = run.catch(() => {});
       return run;
     },
   };
 
-  async function receiveOnce() {
+  async function receiveOnce({ acks: acksNow = true } = {}) {
     {
       const m = await me();
       if (!m.profile) return { added: [], read: 0 };
@@ -1405,14 +1410,15 @@ export function createChat(deps0) {
           // every member would tell everyone when each reads); elsewhere when the chat is opened (markRead). A
           // stranger learns nothing about when this wallet is online, and cannot make it do proof of work just by
           // writing to it. Only messages written here count: an imported one says nothing about this wallet.
-          const ackNow = !group && c.msgs.some((y) => y.dir === 'out' && !y.imported) && acks.length < ACKS_MAX && takeAck();
+          const wrote = !group && c.msgs.some((y) => y.dir === 'out' && !y.imported);
+          const ackNow = acksNow && wrote && acks.length < ACKS_MAX && takeAck();
           if (ackNow) stored.acked = true;
           c.msgs.push(stored);
           const cur = tx.index.convs[key] || { unread: 0, lastTs: 0 };
           const what = previewOf(stored);
           tx.index.convs[key] = group
             ? { ...cur, name: peer.group.name, display: '', unread: (cur.unread || 0) + 1, lastTs: Math.max(cur.lastTs || 0, ts), lastText: `${peer.name ? `@${peer.name}` : '…'}: ${what}`.slice(0, 200), lastDir: 'in' }
-            : { ...cur, name: peer.name, display: peer.display, unread: (cur.unread || 0) + 1, lastTs: Math.max(cur.lastTs || 0, ts), lastText: what.slice(0, 200), lastDir: 'in' };
+            : { ...cur, name: peer.name, display: peer.display, unread: (cur.unread || 0) + 1, lastTs: Math.max(cur.lastTs || 0, ts), lastText: what.slice(0, 200), lastDir: 'in', wrote };
           added.push({ pk: key, id: msg.id });
           if (ackNow) acks.push({ peer, id: msg.id });
         }

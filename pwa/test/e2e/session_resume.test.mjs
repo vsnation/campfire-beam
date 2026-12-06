@@ -1,6 +1,7 @@
-// A reload of the tab (a pull down to refresh, an update) keeps the wallet open, on the screen it was on, as
+// A reload of the tab (a pull down to refresh) keeps the wallet open, on the screen it was on, as
 // long as the auto-lock would not have locked it: asleep or unused for the chosen minutes means the password,
-// and so do a lock, and a freshly opened app. What the tab keeps never holds the password in the clear.
+// and so do a lock, and a freshly opened app. What the tab keeps never holds the password in the clear, and the
+// key to it is in no storage (only the loader's memory).
 //   node --test test/e2e/session_resume.test.mjs
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -61,7 +62,10 @@ test('a reload keeps the wallet open within the auto-lock time, and only then', 
   assert.ok(stored, 'the open session is kept for a reload');
   assert.ok(!stored.includes(password), 'not the password');
   const parsed = JSON.parse(stored);
-  for (const k of Object.keys(parsed)) assert.ok(['walletId', 'iv', 'ct', 'activeAt', 'hiddenAt', 'route'].includes(k), `nothing else kept (${k})`);
+  for (const k of Object.keys(parsed)) assert.ok(['walletId', 'tab', 'iv', 'ct', 'activeAt', 'hiddenAt', 'leftAt', 'route'].includes(k), `nothing else kept (${k})`);
+  // the key that opens it is in no storage at all: only in the loader's memory
+  assert.deepEqual(await page.evaluate(async () => (await indexedDB.databases()).map((d) => d.name).filter((n) => /resume/i.test(n))), [], 'no key in IndexedDB');
+  assert.equal(await page.evaluate(() => Object.keys(localStorage).filter((k) => /resume/i.test(k)).length), 0, 'nor in localStorage');
 
   // 1. a reload on Home: Home again, no password
   await page.reload();
@@ -90,6 +94,24 @@ test('a reload keeps the wallet open within the auto-lock time, and only then', 
   await age(page, 'hiddenAt', 6 * 60000);
   await page.reload();
   assert.equal(await landed(page), 'unlock', 'asleep for longer than the auto-lock: locked');
+  await unlockWithPassword(page, password);
+  await waitHome(page, { timeout: 5 * 60000 });
+
+  // 5b. the same address loaded again, not by a reload (opened anew, a closed tab brought back): the password
+  await page.goto(srv.url);
+  assert.equal(await landed(page), 'unlock', 'not a reload: locked');
+  await unlockWithPassword(page, password);
+  await waitHome(page, { timeout: 5 * 60000 });
+
+  // 5c. the loader no longer has the key (the browser stopped it: the app closed or asleep): the password
+  await page.evaluate((k) => new Promise((res) => {
+    const v = JSON.parse(sessionStorage.getItem(k));
+    const ch = new MessageChannel();
+    ch.port1.onmessage = () => res();
+    navigator.serviceWorker.controller.postMessage({ type: 'resume-drop', tab: v.tab }, [ch.port2]);
+  }), KEY);
+  await page.reload();
+  assert.equal(await landed(page), 'unlock', 'without the key in memory there is nothing to open');
   await unlockWithPassword(page, password);
   await waitHome(page, { timeout: 5 * 60000 });
 

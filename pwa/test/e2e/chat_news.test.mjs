@@ -67,7 +67,7 @@ test('a message elsewhere: a card says who, the Chats tile counts it; quiet wher
   assert.equal(await badge(page), '', 'nothing waits: no count');
 
   // 1. On Home, @bob writes: the card comes down within a read (10 s), the tile shows 1.
-  await arrive(page, [{ pk: BOB, id: '1' }], { total: 1, convs: { [BOB]: { unread: 1, name: 'bob', lastText: 'Lunch at 1?', lastTs: Date.now(), group: false } } });
+  await arrive(page, [{ pk: BOB, id: '1' }], { total: 1, convs: { [BOB]: { unread: 1, name: 'bob', lastText: 'Lunch at 1?', lastTs: Date.now(), group: false, known: true } } });
   await page.waitForSelector(tid('chat-news'), { timeout: 20000 });
   assert.equal(await page.textContent(`${tid('chat-news')} .news-title`), '@bob');
   assert.equal(await page.textContent(`${tid('chat-news')} .news-text`), 'Lunch at 1?');
@@ -87,7 +87,7 @@ test('a message elsewhere: a card says who, the Chats tile counts it; quiet wher
   // 3. More from @bob and from @ann at once: one card for both chats, the count adds up; past nine it says 9+.
   await arrive(page, [{ pk: BOB, id: '2' }, { pk: ANN, id: '3' }], {
     total: 12,
-    convs: { [BOB]: { unread: 2, name: 'bob', lastText: 'Are you there?', group: false }, [ANN]: { unread: 10, name: 'ann', lastText: 'Sent you the file', group: false } },
+    convs: { [BOB]: { unread: 2, name: 'bob', lastText: 'Are you there?', group: false, known: true }, [ANN]: { unread: 10, name: 'ann', lastText: 'Sent you the file', group: false, known: true } },
   });
   await page.waitForSelector(tid('chat-news'), { timeout: 20000 });
   assert.equal(await page.textContent(`${tid('chat-news')} .news-title`), 'New messages in 2 chats');
@@ -100,7 +100,7 @@ test('a message elsewhere: a card says who, the Chats tile counts it; quiet wher
   await page.waitForSelector(tid('chat-news'), { state: 'detached', timeout: 3000 });
 
   // 4. A tap on the card opens that chat, and the card goes.
-  await arrive(page, [{ pk: BOB, id: '4' }], { total: 13, convs: { [BOB]: { unread: 3, name: 'bob', lastText: 'Call me', group: false }, [ANN]: { unread: 10, name: 'ann', lastText: 'Sent you the file', group: false } } });
+  await arrive(page, [{ pk: BOB, id: '4' }], { total: 13, convs: { [BOB]: { unread: 3, name: 'bob', lastText: 'Call me', group: false, known: true }, [ANN]: { unread: 10, name: 'ann', lastText: 'Sent you the file', group: false, known: true } } });
   await page.waitForSelector(tid('chat-news'), { timeout: 20000 });
   assert.equal(await page.textContent(`${tid('chat-news')} .news-text`), '3 new · Call me');
   await page.evaluate(() => (window.__news.unread = { total: 10, convs: { [Object.keys(window.__news.unread.convs)[1]]: window.__news.unread.convs[Object.keys(window.__news.unread.convs)[1]] } }));
@@ -109,10 +109,10 @@ test('a message elsewhere: a card says who, the Chats tile counts it; quiet wher
   await page.waitForSelector(tid('chat-news'), { state: 'detached', timeout: 1500 }); // gone once the chat is open
 
   // 5. In @bob's chat, @bob writes again: no card (it is on screen). @ann writes: a card.
-  await arrive(page, [{ pk: BOB, id: '5' }], { total: 10, convs: { [ANN]: { unread: 10, name: 'ann', lastText: 'Sent you the file', group: false } } });
+  await arrive(page, [{ pk: BOB, id: '5' }], { total: 10, convs: { [ANN]: { unread: 10, name: 'ann', lastText: 'Sent you the file', group: false, known: true } } });
   await sleep(7000);
   assert.equal(await page.$(tid('chat-news')), null, 'not for the chat already open');
-  await arrive(page, [{ pk: ANN, id: '6' }], { total: 11, convs: { [ANN]: { unread: 11, name: 'ann', lastText: 'Hello?', group: false } } });
+  await arrive(page, [{ pk: ANN, id: '6' }], { total: 11, convs: { [ANN]: { unread: 11, name: 'ann', lastText: 'Hello?', group: false, known: true } } });
   await page.waitForSelector(tid('chat-news'), { timeout: 12000 });
   assert.equal(await page.textContent(`${tid('chat-news')} .news-title`), '@ann');
   await shot(page, 'news-05-card-over-other-chat');
@@ -121,7 +121,7 @@ test('a message elsewhere: a card says who, the Chats tile counts it; quiet wher
   await page.evaluate(() => window.__campfire.go('send'));
   await waitScreen(page, 'send');
   await page.waitForSelector(tid('chat-news'), { state: 'detached', timeout: 1500 }); // the card goes when a payment screen opens
-  await arrive(page, [{ pk: BOB, id: '7' }], { total: 12, convs: { [BOB]: { unread: 1, name: 'bob', lastText: 'pay me', group: false }, [ANN]: { unread: 11, name: 'ann', lastText: 'Hello?', group: false } } });
+  await arrive(page, [{ pk: BOB, id: '7' }], { total: 12, convs: { [BOB]: { unread: 1, name: 'bob', lastText: 'pay me', group: false, known: true }, [ANN]: { unread: 11, name: 'ann', lastText: 'Hello?', group: false, known: true } } });
   await sleep(13000);
   assert.equal(await page.$(tid('chat-news')), null, 'never over a payment');
   assert.equal(await page.evaluate(() => window.__news.queue.length), 0, 'it was read all the same');
@@ -131,14 +131,14 @@ test('a message elsewhere: a card says who, the Chats tile counts it; quiet wher
   await waitHome(page);
   await page.click(tid('tokens-entry'));
   await page.waitForSelector('.overlay');
-  await arrive(page, [{ pk: BOB, id: '8' }], { total: 13, convs: { [BOB]: { unread: 2, name: 'bob', lastText: 'hm', group: false }, [ANN]: { unread: 11, name: 'ann', lastText: 'Hello?', group: false } } });
+  await arrive(page, [{ pk: BOB, id: '8' }], { total: 13, convs: { [BOB]: { unread: 2, name: 'bob', lastText: 'hm', group: false, known: true }, [ANN]: { unread: 11, name: 'ann', lastText: 'Hello?', group: false, known: true } } });
   await sleep(13000);
   assert.equal(await page.$(tid('chat-news')), null, 'not over a sheet');
 
   // 8. A lock: no card, no count left behind.
   await page.keyboard.press('Escape');
   await page.evaluate(() => document.querySelectorAll('.overlay').forEach((o) => o.remove()));
-  await arrive(page, [{ pk: ANN, id: '9' }], { total: 14, convs: { [ANN]: { unread: 12, name: 'ann', lastText: 'last one', group: false } } });
+  await arrive(page, [{ pk: ANN, id: '9' }], { total: 14, convs: { [ANN]: { unread: 12, name: 'ann', lastText: 'last one', group: false, known: true } } });
   await page.waitForSelector(tid('chat-news'), { timeout: 20000 });
   await lock(page);
   await page.waitForSelector(tid('chat-news'), { state: 'detached', timeout: 1500 }); // a lock takes the card away

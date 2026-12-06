@@ -51,7 +51,13 @@ export async function enterWallet(app, dbPass, next = null) {
     throw e;
   }
   // A reload of this tab opens it again, within the auto-lock time (lib/session_resume.js).
-  await sealResume(app.record.id, dbPass).catch(() => {});
+  // Only while it is still open with this password: a lock or a hand-over meanwhile wins, and an engine that
+  // finished starting after a lock is stopped again.
+  if (app.dbPass !== dbPass) {
+    if (!app.dbPass && !wallet.paymentUnderWay()) await wallet.stop().catch(() => {});
+    return;
+  }
+  await sealResume(app.record.id, dbPass, { still: () => app.dbPass === dbPass }).catch(() => {});
   // Moves through the bridge are followed again from where they were (only when there are any).
   resumeBridgeIfAny(app);
   // An imported wallet's airdrop codes kept under the old, fast key derivation: sealed again now.

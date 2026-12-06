@@ -34,7 +34,7 @@ import { screen, notice, primary, secondary } from '../lib/ui.js';
 import { formatAmount } from '../lib/amount.js';
 import { wallet, txStatusText, isPendingTx, isContractTx, contractMoves, contractLabel, contractStatusText, shownAppName } from '../lib/wallet.js';
 import { needsBackupPrompt } from '../lib/session.js';
-import { copyHost } from '../lib/update.js';
+import { copyHost, finishUpdate } from '../lib/update.js';
 import { applyUpdate } from '../lib/update_ui.js';
 import { news } from '../lib/chat_news.js';
 import { countBadge, unreadLabel } from './chat_news_ui.js';
@@ -264,7 +264,7 @@ export default function home(app) {
             { class: 'grow' },
             h('strong', { text: `${t('One step left to finish the update.')} ` }),
             t('Until then Buy, Ethereum and dApps cannot connect. You unlock again after it.'),
-            h('div', { class: 'btn-row prompt-actions' }, h('button', { class: 'btn btn-primary btn-small', 'data-testid': 'update-finish', onclick: () => location.reload() }, t('Finish now'))),
+            h('div', { class: 'btn-row prompt-actions' }, h('button', { class: 'btn btn-primary btn-small', 'data-testid': 'update-finish', onclick: () => finishUpdate() }, t('Finish now'))),
           ),
         ),
       );

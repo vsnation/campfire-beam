@@ -95,21 +95,22 @@ export function installChatNews(app, { needsWallet = () => true } = {}) {
 
   function cardBody(c) {
     if (!c.key) {
-      const who = c.names.map((n) => (n ? at(n) : '…')).join(', ');
+      const who = c.names.map((x) => (x.group ? groupName(x.name) : x.name ? at(x.name) : '…')).join(', ');
       return [
         h('span', { class: 'news-avatar' }, icon('chat')),
-        h('span', { class: 'news-main' }, h('strong', { class: 'news-title', text: tn({ one: 'New messages in {n} chat', other: 'New messages in {n} chats' }, c.more) }), h('span', { class: 'news-text', text: who })),
+        h('span', { class: 'news-main' }, h('strong', { class: 'news-title', text: tn({ one: 'New messages in {n} chat', other: 'New messages in {n} chats' }, c.more) }), h('span', { class: 'news-text', dir: 'auto', text: who })),
       ];
     }
     const title = c.group ? groupName(c.name) : c.name ? at(c.name) : t('New message');
-    const text = displayText(c.text || '').slice(0, 140);
+    // a stranger (no chat written to them): only that they wrote, not their words
+    const text = c.text == null ? t('Wrote to you') : displayText(c.text).slice(0, 140);
     return [
       c.group ? groupAvatar(c.name, 'news-avatar') : avatar(c.name, 'news-avatar'),
       h(
         'span',
         { class: 'news-main' },
-        h('strong', { class: 'news-title', text: title }),
-        h('span', { class: 'news-text', text: c.count > 1 ? t('{n} new · {text}', { n: c.count, text }) : text }),
+        h('strong', { class: 'news-title', dir: 'auto', text: title }),
+        h('span', { class: 'news-text', dir: 'auto', text: c.count > 1 ? t('{n} new · {text}', { n: c.count, text }) : text }),
       ),
     ];
   }
@@ -131,12 +132,15 @@ export function installChatNews(app, { needsWallet = () => true } = {}) {
         dy = Math.min(0, e.touches[0].clientY - y0);
         card.style.setProperty('--news-dy', `${dy}px`);
       }, { passive: true });
-      card.addEventListener('touchend', () => {
+      const settle = () => {
         y0 = null;
         if (dy < -28) return removeCard();
+        if (!card) return;
         card.style.setProperty('--news-dy', '0px');
         scheduleHide();
-      });
+      };
+      card.addEventListener('touchend', settle);
+      card.addEventListener('touchcancel', settle);
       document.body.appendChild(card);
     }
     const now = cardFor(shown, news.convs) || c;
@@ -175,7 +179,7 @@ export function installChatNews(app, { needsWallet = () => true } = {}) {
         let r;
         let reads = 0;
         do {
-          r = await chat.receive();
+          r = await chat.receive({ acks: false }); // delivery notes go when the chat is opened
           if (r.added.length) await arrived(r.added);
         } while (r.more && app.dbPass && ++reads < 20);
       } catch {
@@ -187,6 +191,11 @@ export function installChatNews(app, { needsWallet = () => true } = {}) {
     timer = setTimeout(tick, WATCH_MS);
   }
 
+  // A sheet that opens (an approval, a payment's confirmation) always comes first: the card goes at once, and it
+  // sits below sheets anyway (css: z-index under .overlay).
+  new MutationObserver(() => {
+    if (card && overlayOpen()) removeCard();
+  }).observe(document.body, { childList: true });
   news.onChange(iconBadge);
   setNewsHandlers({ arrived: (added) => arrived(added).catch(() => {}), refresh: () => refresh() });
   document.addEventListener('visibilitychange', () => {

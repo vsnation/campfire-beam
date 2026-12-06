@@ -2427,6 +2427,7 @@
   "Unban": "解封",
   "Delete this group": "删除这个群组",
   "New message": "新消息",
+  "Wrote to you": "给你发了消息",
   "{n} new · {text}": "{n} 条新消息 · {text}",
   "Dismiss": "关闭",
   "{label}, {n} unread": {

@@ -79,6 +79,15 @@ export function refusalText(r) {
   return r.from && !r.from.own ? t('From the copy at {host}: {reason}', { host: r.from.host, reason: why }) : why;
 }
 
+/**
+ * "Finish now" (the last step of an update: the page moves to the new loader). New code is about to run: the
+ * wallet opens with the password after it, as after any update.
+ */
+export async function finishUpdate() {
+  await dropResume().catch(() => {});
+  location.reload();
+}
+
 export const updates = {
   available: null, // {version, from} once a verified update is staged
   refused: null, // {reason}

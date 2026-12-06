@@ -4,7 +4,7 @@
 //
 // Not annoying, by rule:
 //   - a card only on a calm screen (Home, Activity, Settings...), never over a payment, an approval, a
-//     password or the 12 words, never over an open sheet, never while the app is out of sight;
+//     password or the 12 words, a running dApp or an open sheet, never while the app is out of sight;
 //   - never for the conversation already open, and never on the Messages list (it shows them itself);
 //   - one card at a time: more messages update it instead of stacking; a buzz at most once in a while;
 //   - nothing is queued for later: a message that could not be announced is simply counted.
@@ -18,7 +18,7 @@ export const BUZZ_GAP_MS = 15000;
 
 // Screens a card may cover: calm ones only.
 export const CALM_SCREENS = Object.freeze(
-  new Set(['home', 'activity', 'settings', 'receive', 'names', 'airdrop', 'airdropBatches', 'contacts', 'addresses', 'notifications', 'about', 'nodeSettings', 'dapps', 'chatThread', 'groupThread', 'wallets']),
+  new Set(['home', 'activity', 'settings', 'receive', 'names', 'airdrop', 'airdropBatches', 'contacts', 'addresses', 'notifications', 'about', 'nodeSettings', 'chatThread', 'groupThread', 'wallets']),
 );
 // Screens that read messages themselves (screens/messages.js poller).
 export const CHAT_SCREENS = Object.freeze(new Set(['messages', 'chatThread', 'groupThread']));
@@ -55,9 +55,10 @@ export function cardFor(keys, convs) {
   if (known.length === 1) {
     const k = known[0];
     const c = convs[k];
-    return { key: k, group: Boolean(c.group), name: c.name || null, text: c.lastText || '', count: c.unread || 1, more: 0 };
+    // A stranger's words stay in the chat: the card says only that they wrote.
+    return { key: k, group: Boolean(c.group), name: c.name || null, text: c.known ? c.lastText || '' : null, count: c.unread || 1, more: 0 };
   }
-  const names = known.slice(-3).reverse().map((k) => convs[k].name || null);
+  const names = known.slice(-3).reverse().map((k) => ({ name: convs[k].name || null, group: Boolean(convs[k].group) }));
   return { key: null, names, more: known.length };
 }
 

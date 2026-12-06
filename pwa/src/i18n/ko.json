@@ -2427,6 +2427,7 @@
   "Unban": "차단 해제",
   "Delete this group": "이 그룹 삭제",
   "New message": "새 메시지",
+  "Wrote to you": "메시지를 보냈어요",
   "{n} new · {text}": "새 메시지 {n}개 · {text}",
   "Dismiss": "닫기",
   "{label}, {n} unread": {

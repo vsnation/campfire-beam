@@ -2706,6 +2706,7 @@
   "Unban": "Разблокировать",
   "Delete this group": "Удалить эту группу",
   "New message": "Новое сообщение",
+  "Wrote to you": "Написал(а) вам",
   "{n} new · {text}": "Новых: {n} · {text}",
   "Dismiss": "Закрыть",
   "{label}, {n} unread": {

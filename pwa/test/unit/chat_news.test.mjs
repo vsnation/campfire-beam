@@ -9,7 +9,7 @@ const ANN = 'b'.repeat(66);
 test('a card only on a calm screen, in sight, with no sheet open, and never for the chat already open', () => {
   assert.equal(mayAnnounce({ screen: 'home', key: BOB }), true);
   assert.equal(mayAnnounce({ screen: 'activity', key: BOB }), true);
-  for (const screen of ['send', 'review', 'txStatus', 'swap', 'changePassword', 'backup', 'ownerKey', 'deleteWallet', 'unlock', 'fastStart', 'messages']) {
+  for (const screen of ['dapps', 'send', 'review', 'txStatus', 'swap', 'changePassword', 'backup', 'ownerKey', 'deleteWallet', 'unlock', 'fastStart', 'messages']) {
     assert.equal(mayAnnounce({ screen, key: BOB }), false, screen);
   }
   assert.equal(mayAnnounce({ screen: 'home', key: BOB, overlay: true }), false, 'not over a sheet (an approval)');
@@ -41,13 +41,14 @@ test('the badge: nothing at none, the number up to 9, then 9+', () => {
 
 test('what the card says: one chat by name, several by count (newest first)', () => {
   const convs = {
-    [BOB]: { unread: 3, name: 'bob', lastText: 'hi there', group: false },
-    [ANN]: { unread: 1, name: 'ann', lastText: 'yo', group: false },
-    g7: { unread: 2, name: 'Friends', lastText: '@bob: lunch?', group: true },
+    [BOB]: { unread: 3, name: 'bob', lastText: 'hi there', group: false, known: true },
+    [ANN]: { unread: 1, name: 'ann', lastText: 'Buy my coin at scam.example', group: false, known: false },
+    g7: { unread: 2, name: 'Friends', lastText: '@bob: lunch?', group: true, known: true },
   };
   assert.deepEqual(cardFor([BOB], convs), { key: BOB, group: false, name: 'bob', text: 'hi there', count: 3, more: 0 });
   assert.deepEqual(cardFor(['g7', 'g7'], convs), { key: 'g7', group: true, name: 'Friends', text: '@bob: lunch?', count: 2, more: 0 });
-  assert.deepEqual(cardFor([BOB, ANN, 'g7'], convs), { key: null, names: ['Friends', 'ann', 'bob'], more: 3 });
+  assert.deepEqual(cardFor([ANN], convs), { key: ANN, group: false, name: 'ann', text: null, count: 1, more: 0 }, "a stranger's words are not shown");
+  assert.deepEqual(cardFor([BOB, ANN, 'g7'], convs), { key: null, names: [{ name: 'Friends', group: true }, { name: 'ann', group: false }, { name: 'bob', group: false }], more: 3 });
   assert.equal(cardFor(['c'.repeat(66)], convs), null, 'a chat not counted (blocked, or read meanwhile): no card');
   assert.equal(cardFor([], convs), null);
 });

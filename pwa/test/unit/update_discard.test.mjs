@@ -70,7 +70,7 @@ test('a half-downloaded release (staging) is deleted too; nothing is deleted whi
 test('through the message a page sends; status says the loader can do it', async () => {
   const sw = await staged();
   const status = await ask(sw, { type: 'status' });
-  assert.deepEqual(status.features, ['discard-update', 'only-chosen']);
+  assert.deepEqual(status.features, ['discard-update', 'only-chosen', 'resume-hold']);
   assert.equal(status.pending, '0.2.15');
   assert.equal(status.api, 3, 'LOADER_API is unchanged: a copy can still deliver this release');
   assert.deepEqual(await ask(sw, { type: 'discard-update' }), { result: 'discarded', version: '0.2.15' });

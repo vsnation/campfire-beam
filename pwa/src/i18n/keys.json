@@ -14271,6 +14271,11 @@
       "screens/chat_news_ui.js"
     ]
   },
+  "Wrote to you": {
+    "where": [
+      "screens/chat_news_ui.js"
+    ]
+  },
   "{n} new · {text}": {
     "where": [
       "screens/chat_news_ui.js"

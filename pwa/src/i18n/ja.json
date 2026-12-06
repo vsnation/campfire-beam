@@ -2427,6 +2427,7 @@
   "Unban": "ブロック解除",
   "Delete this group": "このグループを削除",
   "New message": "新しいメッセージ",
+  "Wrote to you": "メッセージが届きました",
   "{n} new · {text}": "新着{n}件 · {text}",
   "Dismiss": "閉じる",
   "{label}, {n} unread": {

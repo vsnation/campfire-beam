@@ -2520,6 +2520,7 @@
   "Unban": "Entsperren",
   "Delete this group": "Diese Gruppe löschen",
   "New message": "Neue Nachricht",
+  "Wrote to you": "Hat dir geschrieben",
   "{n} new · {text}": "{n} neu · {text}",
   "Dismiss": "Schließen",
   "{label}, {n} unread": {

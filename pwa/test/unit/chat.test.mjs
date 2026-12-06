@@ -281,6 +281,36 @@ test('delivery notes share one budget across reads: at most 20 every 5 s, howeve
   assert.equal(acksTo() - before, 21, 'the next window has notes again');
 });
 
+test('the watcher reads with no delivery notes (they go when the chat is opened); the unread summary knows who was written to', async () => {
+  const net = network();
+  let clock = 1764950000000;
+  const now = () => clock;
+  const A = `${'a1'.repeat(32)}00`;
+  const B = `${'b2'.repeat(32)}01`;
+  const S = `${'c3'.repeat(32)}01`;
+  const alice = wallet(net, { name: 'alice', pk: A, secret: 'aa'.repeat(32), now });
+  const bob = wallet(net, { name: 'bob', pk: B, secret: 'bb'.repeat(32), now });
+  const sam = wallet(net, { name: 'sam', pk: S, secret: 'cc'.repeat(32), now });
+  await bob.chat.send(A, 'hi'); // bob has written to alice
+  await alice.chat.receive();
+  await alice.chat.send(B, 'hello');
+  await sam.chat.send(B, 'a stranger writes');
+  clock += 1000;
+  const got = await bob.chat.receive({ acks: false });
+  assert.deepEqual(got.added.map((x) => x.pk).sort(), [A, S].sort());
+  await alice.chat.receive();
+  assert.equal((await alice.chat.messages(B)).find((m) => m.body === 'hello').state, 'sent', 'no note while only the watcher read it');
+  const sum = await bob.chat.unreadSummary();
+  assert.equal(sum.total, 2);
+  assert.equal(sum.convs[A].known, true, 'bob wrote to alice');
+  assert.equal(sum.convs[S].known, false, 'never to sam');
+  await bob.chat.markRead(A);
+  clock += 1000;
+  await alice.chat.receive();
+  assert.equal((await alice.chat.messages(B)).find((m) => m.body === 'hello').state, 'delivered', 'opened: the note goes');
+  assert.equal((await bob.chat.unreadSummary()).total, 1);
+});
+
 test("rows already read are deleted from the wallet's table by the next read, and nothing unread is", async () => {
   const net = network();
   const now = () => 1764950000000;
