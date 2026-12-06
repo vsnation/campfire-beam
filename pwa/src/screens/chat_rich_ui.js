@@ -6,10 +6,10 @@
 // save, never opened by the wallet. A photo is shown from a blob: URL of the checked bytes.
 import { h, put } from '../lib/dom.js';
 import { icon } from '../lib/icons.js';
-import { notice, openSheet, toast, primary, textButton, copyText } from '../lib/ui.js';
+import { notice, openSheet, toast, hideToast, primary, textButton, copyText } from '../lib/ui.js';
 import { formatAmount } from '../lib/amount.js';
 import { wallet, txStatusText } from '../lib/wallet.js';
-import { displayText } from '../lib/chat_proto.js';
+import { displayText, newMsgId } from '../lib/chat_proto.js';
 import { IMAGE_MIMES, AUDIO_MIMES, POLL_OPTIONS_MAX, POLL_OPTION_MAX, POLL_TEXT_MAX, IMAGE_MAX_PIXELS, plainText, cleanEmoji, imageSize } from '../lib/chat_content.js';
 import { fitPhoto, packFile, recordVoice, PHOTO_TARGET, VOICE_MAX_SECONDS } from '../lib/chat_media.js';
 import { deliverExport } from '../lib/export.js';
@@ -38,7 +38,55 @@ export function forgetMedia() {
   // (a decode still running sees its entry gone and makes no URL)
   urls.clear();
   cached = 0;
+  sending.clear();
   stopRecording();
+}
+
+// ---------------------------------------------------------------- a file on its way out
+
+// Files being sent from this device: `${conv}|${id}` -> {sent, total, els}. Kept here, not in the vault: it only
+// means something while this page is sending them.
+const sending = new Map();
+
+/** How a file post reports its pieces: the bubble is drawn once the message is kept (0 of n), then each piece. */
+export function sendTracker(conv, id, refresh) {
+  const k = `${conv}|${id}`;
+  let drawn = false;
+  return {
+    onProgress(sent, total) {
+      const p = sending.get(k) || { sent: 0, total, els: new Set() };
+      Object.assign(p, { sent, total });
+      sending.set(k, p);
+      if (!drawn) {
+        drawn = true;
+        hideToast();
+        refresh();
+      }
+      for (const el of p.els) (el.isConnected ? paintProgress(el, p) : p.els.delete(el));
+    },
+    end() {
+      sending.delete(k);
+      refresh();
+    },
+  };
+}
+
+function paintProgress(el, p) {
+  const pct = p.total ? Math.round((p.sent / p.total) * 100) : 0;
+  // through the style object: the page's CSP refuses style="" attributes
+  el.firstChild.firstChild.style.setProperty('--share', `${pct}%`);
+  el.lastChild.textContent = t('Sending… {pct}%', { pct });
+  el.setAttribute('aria-valuenow', String(pct));
+}
+
+/** The bar under a file of mine that is still going out, or null. */
+function progressOf(conv, m) {
+  const p = m.dir === 'out' && m.state === 'sending' && m.file ? sending.get(`${conv}|${m.id}`) : null;
+  if (!p) return null;
+  const el = h('div', { class: 'send-progress', role: 'progressbar', 'aria-valuemin': '0', 'aria-valuemax': '100', 'data-testid': 'chat-send-progress' }, h('span', { class: 'track' }, h('span', { class: 'fill' })), h('span', { class: 'label' }));
+  paintProgress(el, p);
+  p.els.add(el);
+  return el;
 }
 
 /**
@@ -256,7 +304,9 @@ function reactionsRow(chat, conv, m, refresh) {
 
 /** Everything a message carries beyond its text, in bubble order: [quote, attachment, reactions]. */
 export function richParts(chat, conv, m, msgs, { nameOf = () => null, refresh = () => {} } = {}) {
-  return { quote: m.re ? quote(chat, conv, m, msgs, nameOf) : null, media: attachment(chat, conv, m, refresh, nameOf), reacts: reactionsRow(chat, conv, m, refresh) };
+  const media = attachment(chat, conv, m, refresh, nameOf);
+  const progress = progressOf(conv, m);
+  return { quote: m.re ? quote(chat, conv, m, msgs, nameOf) : null, media: progress ? h('div', { class: 'sending-media' }, media, progress) : media, reacts: reactionsRow(chat, conv, m, refresh) };
 }
 
 /** A key that changes whenever what a bubble shows changes (so a cached bubble is drawn again). */
@@ -335,7 +385,9 @@ export function replyBar(m, nameOf, onCancel) {
 }
 
 /** Sends a picked photo or file, fitted to the conversation's budget first; progress in a toast. */
-async function sendPicked(chat, conv, file, asPhoto, reply, done) {
+async function sendPicked(chat, conv, file, asPhoto, reply, clearReply, refresh) {
+  // Making a photo smaller takes a moment on a phone: said, until its bubble shows.
+  toast(asPhoto ? t('Getting the photo ready…') : t('Getting the file ready…'), 60000);
   const budget = await chat.fileBudget(conv).catch(() => PHOTO_TARGET);
   let payload;
   try {
@@ -352,13 +404,24 @@ async function sendPicked(chat, conv, file, asPhoto, reply, done) {
   } catch {
     return toast(t('This file could not be read.'));
   }
-  done();
+  clearReply();
+  await postFile(chat, conv, payload, reply, refresh);
+}
+
+/** Posts a file, its bubble showing how much has gone; the composer is free again at once. */
+async function postFile(chat, conv, file, reply, refresh) {
+  const id = newMsgId();
+  const track = sendTracker(conv, id, refresh);
   try {
-    await chat.post(conv, { file: payload, re: reply || undefined, onProgress: () => {} });
+    await chat.post(conv, { id, file, re: reply || undefined, onProgress: track.onProgress });
   } catch (e) {
+    hideToast();
     if (e && e.code !== 'sendFailed') toast(e.message);
+  } finally {
+    track.end();
   }
 }
+
 
 /** The 📎 button: photo, file, poll, and in a chat with one person, Send BEAM. */
 export function attachButton(app, chat, conv, { getReply, clearReply, refresh, person = null }) {
@@ -368,7 +431,7 @@ export function attachButton(app, chat, conv, { getReply, clearReply, refresh, p
     input.addEventListener('change', () => {
       const f = input.files && input.files[0];
       input.remove();
-      if (f) sendPicked(chat, conv, f, asPhoto, getReply(), () => (clearReply(), refresh()));
+      if (f) sendPicked(chat, conv, f, asPhoto, getReply(), clearReply, refresh);
     }, { once: true });
     input.addEventListener('cancel', () => input.remove(), { once: true });
     input.click();
@@ -498,11 +561,10 @@ export function voiceButton(chat, conv, { getReply, clearReply, refresh, slot })
       const reply = getReply();
       clearReply();
       try {
-        await chat.post(conv, { file: { bytes: v.bytes, name: 'voice', mime: v.mime, dur: v.dur }, re: reply || undefined });
+        await postFile(chat, conv, { bytes: v.bytes, name: 'voice', mime: v.mime, dur: v.dur }, reply, refresh);
       } catch (e) {
         if (e && e.code !== 'sendFailed') toast(e.message);
       }
-      refresh();
     }
   };
   return btn;
@@ -779,17 +841,68 @@ export function composerKeys(box, { getReply, setReply, lastMessage, onChange })
   return bar;
 }
 
+/**
+ * What can be typed after "/": shown over the composer while the box holds "/" and the start of a command (as
+ * Telegram lists a bot's commands). A tap, or Tab, writes the command so far; the rest is typed.
+ * `group`: a group chat (a tip there names its person); getReply: the message being answered, if any.
+ */
+export function commandHints(box, { getReply, group = false, onChange = () => {} }) {
+  const list = h('div', { class: 'cmd-hints card list chat-menu hidden', role: 'listbox', 'aria-label': t('Commands'), 'data-testid': 'chat-cmd-hints' });
+  const options = () => {
+    const reply = getReply();
+    const CMD = '/tip'; // i18n-ignore: the command itself, typed as it is in every language
+    const amount = `${CMD} ${t('amount')}`;
+    // A reply's tip goes to whoever wrote that message; in a chat with one person, to them; in a group, by @name.
+    if (reply) return [{ fill: `${CMD} `, shown: amount, what: t('Tip whoever wrote the message you are answering. Your wallet asks you to approve it.') }];
+    const named = { fill: `${CMD} @`, shown: `${CMD} @${t('username')} ${t('amount')}`, what: t('Send BEAM to someone by their @name. Your wallet asks you to approve it.') };
+    return group ? [named] : [{ fill: `${CMD} `, shown: amount, what: t('Send BEAM to this person. Your wallet asks you to approve it.') }];
+  };
+  const pick = (o) => {
+    box.value = o.fill;
+    box.focus();
+    box.setSelectionRange(o.fill.length, o.fill.length);
+    sync();
+    onChange();
+  };
+  const sync = () => {
+    const v = box.value;
+    const shown = /^\/[a-z]{0,3}$/i.test(v) && '/tip'.startsWith(v.toLowerCase());
+    list.classList.toggle('hidden', !shown);
+    if (!shown) return;
+    put(
+      list,
+      ...options().map((o) =>
+        h(
+          'button',
+          { class: 'row', type: 'button', role: 'option', 'data-testid': 'chat-cmd-hint', onmousedown: (e) => e.preventDefault(), onclick: () => pick(o) },
+          icon('send'),
+          h('span', { class: 'main' }, h('div', { class: 't mono', text: o.shown }), h('div', { class: 's', text: o.what }), h('div', { class: 's', text: t('Add an asset id at the end for a token; without one it is BEAM.') })),
+        ),
+      ),
+    );
+  };
+  box.addEventListener('input', sync);
+  box.addEventListener('keydown', (e) => {
+    if (e.key !== 'Tab' || list.classList.contains('hidden')) return;
+    e.preventDefault();
+    pick(options()[0]);
+  });
+  return list;
+}
+
 /** A reaction (or '' to take it back), drawn as soon as it is kept on this device: sending it can take seconds. */
-async function reactNow(chat, conv, m, emoji, refresh) {
+async function reactNow(chat, conv, m, emoji, refresh, onSaved = () => {}) {
   let shown = false;
-  await chat.react(conv, m, emoji, { saved: () => ((shown = true), refresh()) }).catch((x) => toast(x.message));
+  await chat.react(conv, m, emoji, { saved: () => ((shown = true), onSaved(), refresh()) }).catch((x) => toast(x.message));
   if (!shown) refresh();
 }
 
 // Parts of a bubble that a tap already means something on: a double tap there is not a reaction.
-const NOT_FOR_REACTING = 'a, button, audio, img, input, textarea, .poll, .chat-link, .spoiler:not(.shown)'; // i18n-ignore: a CSS selector
+// (role="button": a quote, which jumps; .tap-copy: inline code, which copies)
+const NOT_FOR_REACTING = 'a, button, [role="button"], audio, img, input, textarea, .poll, .chat-link, .tap-copy, .quote, .spoiler:not(.shown)'; // i18n-ignore: a CSS selector
 const TAP_MS = 350; // the most a tap, and the gap between two taps, may last
 const TAP_SLOP = 30; // how far apart (px) the two taps may land
+let lastTouchAt = 0; // when a finger last left any message
 
 /**
  * Double-tap (or double-click) a message to send this wallet's favourite reaction; again takes it back.
@@ -798,16 +911,19 @@ const TAP_SLOP = 30; // how far apart (px) the two taps may land
 export function doubleTapReact(el, chat, conv, m, refresh, app = null) {
   let start = null; // the finger down now: where, when, and whether it began on something tappable
   let last = null; // the tap before: where and when
-  let touchedAt = 0;
+  let mouseSkip = false; // the first click of a double click landed on something tappable (a spoiler it then showed)
   let busy = false;
   const fire = async () => {
     if (busy) return;
     busy = true;
-    if (navigator.vibrate) navigator.vibrate(10);
     const fav = favReaction(app);
-    await reactNow(chat, conv, m, (m.reacts || {}).me === fav ? '' : fav, refresh);
+    // the buzz once the reaction is kept (not for a person with no @name yet, who gets a note instead)
+    await reactNow(chat, conv, m, (m.reacts || {}).me === fav ? '' : fav, refresh, () => navigator.vibrate && navigator.vibrate(10));
     busy = false;
   };
+  el.addEventListener('mousedown', (e) => {
+    if (e.detail <= 1) mouseSkip = Boolean(e.target.closest(NOT_FOR_REACTING));
+  });
   el.addEventListener('touchstart', (e) => {
     const p = e.touches.length === 1 ? e.touches[0] : null;
     start = p ? { x: p.clientX, y: p.clientY, t: Date.now(), skip: Boolean(e.target.closest(NOT_FOR_REACTING)) } : null;
@@ -818,7 +934,7 @@ export function doubleTapReact(el, chat, conv, m, refresh, app = null) {
     if (start && p && Math.hypot(p.clientX - start.x, p.clientY - start.y) > 10) start = null; // a scroll or a swipe
   }, { passive: true });
   el.addEventListener('touchend', (e) => {
-    touchedAt = Date.now();
+    const touchedAt = (lastTouchAt = Date.now());
     const s = start;
     start = null;
     if (!s || s.skip || touchedAt - s.t > TAP_MS) {
@@ -835,8 +951,9 @@ export function doubleTapReact(el, chat, conv, m, refresh, app = null) {
     last = { x: s.x, y: s.y, t: touchedAt };
   });
   el.addEventListener('dblclick', (e) => {
-    if (Date.now() - touchedAt < 800) return; // made by a finger: counted above
-    if (e.target.closest(NOT_FOR_REACTING)) return;
+    // Made by a finger: counted above. Kept for the whole page, as the bubble may have been drawn again since.
+    if (Date.now() - lastTouchAt < 800) return;
+    if (mouseSkip || e.target.closest(NOT_FOR_REACTING)) return;
     e.preventDefault();
     window.getSelection()?.removeAllRanges();
     fire();

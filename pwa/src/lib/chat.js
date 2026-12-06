@@ -986,6 +986,14 @@ export function createChat(deps0) {
         const cur = tx.index.convs[conv] || { unread: 0 };
         tx.index.convs[conv] = { ...cur, name: convName, display: convDisplay, lastTs: ts, lastText: previewOf(mine).slice(0, 200), lastDir: 'out' };
       }, ts);
+      // Kept here now: a screen can show the message (and, for a file, how much of it has gone) from this moment.
+      if (parts) {
+        try {
+          onProgress(0, content.file.n);
+        } catch {
+          // the screen's redraw: never stops the send
+        }
+      }
       let missed = 0;
       const fan = async (w) => {
         for (const peer of targets) {
@@ -1004,7 +1012,11 @@ export function createChat(deps0) {
           for (let i = 0; i < n; i++) {
             const pd = P.draft({ cid: CHAT_CID, k: 'part', from: m.pk, to: conv, body: JSON.stringify({ f: content.file.f, i, d: parts[i] }), ts: now() });
             await fan(await signed(pd));
-            onProgress(i + 1, n);
+            try {
+              onProgress(i + 1, n);
+            } catch {
+              // as above
+            }
           }
         }
       } catch {
@@ -1051,6 +1063,9 @@ export function createChat(deps0) {
       if (!m.profile) throw new ChatError('noName', t('Choose your @name first: messages are signed with it.'));
       const body = JSON.stringify(content);
       if (!parseBody(k, body)) throw new ChatError('unexpected', t('Something went wrong.'));
+      // Stamped now, before the lookups below: receivers keep each person's newest reaction or vote, so a quick
+      // add-then-take-back must not reach them in the wrong order because the first send looked people up slower.
+      const ts = now();
       const vault = await deps.vault();
       await vault.change(async (tx) => {
         const x = await findTarget((await tx.conv(conv)).msgs, conv, tg, m.pk);
@@ -1074,7 +1089,7 @@ export function createChat(deps0) {
         const names = await directory().catch(() => new Map());
         if (view) for (const x of view.members) if (x.pk !== m.pk) targets.push(names.get(x.pk) || (await lookupPk(x.pk).catch(() => null)));
       } else targets = [await lookupPk(conv).catch(() => null)];
-      const w = await signed(P.draft({ cid: CHAT_CID, k, from: m.pk, to: conv, body, ts: now() }));
+      const w = await signed(P.draft({ cid: CHAT_CID, k, from: m.pk, to: conv, body, ts }));
       for (const peer of targets) if (peer) await deps.call('send_message', { receiver: addr80(peer.addr), sender: P.randomSender(), message: w }).catch(() => {});
     },
 

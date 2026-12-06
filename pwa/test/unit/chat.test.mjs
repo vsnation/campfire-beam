@@ -481,9 +481,18 @@ test('a photo goes in pieces and arrives whole; a reply, a reaction and a poll v
   const bytes = new Uint8Array(40000);
   bytes.set([0xff, 0xd8, 0xff, 0xe0]);
   for (let i = 4; i < bytes.length; i++) bytes[i] = (i * 7) & 255;
-  let progress = 0;
-  await alice.chat.post(B, { text: 'look', file: { bytes, name: 'p.jpg', mime: 'image/jpeg', w: 10, h: 10 }, onProgress: (n) => (progress = n) });
-  assert.equal(progress, 3);
+  // 0 of 3 once the message is kept here (so its bubble shows at once, as "sending"), then each piece
+  const steps = [];
+  await alice.chat.post(B, {
+    text: 'look',
+    file: { bytes, name: 'p.jpg', mime: 'image/jpeg', w: 10, h: 10 },
+    onProgress: (n, total) => {
+      steps.push(`${n}/${total}`);
+      if (n === 0) alice.chat.messages(B).then((ms) => steps.push(ms.find((x) => x.body === 'look')?.state));
+    },
+  });
+  assert.deepEqual(steps.filter((x) => x.includes('/')), ['0/3', '1/3', '2/3', '3/3']);
+  assert.ok(steps.includes('sending'), 'shown as sending when told 0/3');
   await bob.chat.receive();
   const [m] = await bob.chat.messages(A);
   assert.equal(m.body, 'look');

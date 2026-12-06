@@ -156,10 +156,13 @@ test('a conversation: formatting, quotes, reactions, a poll; swipe to reply; the
     b.blur();
   });
   // Double tap: counted from the touches themselves (iPhone Safari sends no dblclick for them), once per double tap,
-  // never for two slow taps or on a link; a mouse double click too. Each counted double tap buzzes once (10 ms).
+  // never for two slow taps or on a link; a mouse double click too. This wallet has no @name yet, so each counted
+  // double tap says so in a note: the notes are counted.
   await page.evaluate(() => {
     window.__buzz = 0;
-    navigator.vibrate = (ms) => ((window.__buzz += ms === 10 ? 1 : 0), true);
+    new MutationObserver((rs) => {
+      for (const r of rs) for (const n of r.addedNodes) if (n.classList && n.classList.contains('toast') && /@name/.test(n.textContent)) window.__buzz++;
+    }).observe(document.body, { childList: true });
   });
   const buzzes = () => page.evaluate(() => window.__buzz);
   const tapTwice = async (loc, gap) => {
@@ -191,6 +194,26 @@ test('a conversation: formatting, quotes, reactions, a poll; swipe to reply; the
   await sleep(400);
   assert.equal(await buzzes(), 3, 'a mouse double click reacts');
   await sleep(1500);
+  // The + sits level with the field (it hung 8 px low).
+  const mid = async (sel) => page.locator(sel).boundingBox().then((b) => b.y + b.height / 2);
+  assert.ok(Math.abs((await mid(tid('chat-attach'))) - (await mid(tid('chat-compose')))) <= 1, 'the + is level with the field');
+  // "/" lists what can follow (here, a chat with one person: /tip amount); a tap writes it, and the list goes.
+  await page.evaluate(() => document.querySelectorAll('.toast').forEach((x) => x.remove()));
+  await page.fill(tid('chat-compose'), '/');
+  await page.waitForSelector(`${tid('chat-cmd-hints')}:not(.hidden)`, { timeout: 5000 });
+  const hintBox = await page.locator(tid('chat-cmd-hint')).boundingBox();
+  assert.ok(hintBox.x >= 0 && hintBox.x + hintBox.width <= 390, 'the command fits on the screen');
+  assert.ok((await page.locator(`${tid('chat-cmd-hint')} svg`).boundingBox()).width <= 24, 'its icon is icon-sized');
+  assert.match(await page.textContent(tid('chat-cmd-hint')), /\/tip amount/);
+  await shot(page, 'chatui-04c-commands');
+  await page.fill(tid('chat-compose'), '/x');
+  assert.ok(await page.locator(`${tid('chat-cmd-hints')}.hidden`).count(), 'not for other text');
+  await page.fill(tid('chat-compose'), '/t');
+  await page.click(tid('chat-cmd-hint'));
+  assert.equal(await page.inputValue(tid('chat-compose')), '/tip ');
+  assert.ok(await page.locator(`${tid('chat-cmd-hints')}.hidden`).count(), 'gone once chosen');
+  await page.fill(tid('chat-compose'), '');
+  await page.evaluate(() => document.querySelector('[data-testid="chat-compose"]').blur());
   // the menu: reactions and actions
   await page.locator('[data-testid="chat-msg"]', { hasText: 'Message number 3' }).click({ button: 'right' });
   await page.waitForSelector(tid('chat-react-pick'));
@@ -207,6 +230,28 @@ test('a conversation: formatting, quotes, reactions, a poll; swipe to reply; the
   await shot(page, 'chatui-05-menu');
   await page.click(tid('chat-delete-msg'));
   await page.waitForFunction(() => document.querySelectorAll('[data-testid="chat-msg"]').length === 30, null, { timeout: 10000 });
+
+  // A file of mine on its way out: a bar under it with how much has gone, moving as pieces go.
+  await page.evaluate(async (peer) => {
+    const { openedChatVault } = await import('./lib/chat_vault.js');
+    const { sendTracker } = await import('./screens/chat_rich_ui.js');
+    const id = 'f'.repeat(31) + '1';
+    window.__track = sendTracker(peer, id, () => {});
+    window.__track.onProgress(0, 2);
+    await openedChatVault().change(async (tx) => {
+      const c = await tx.conv(peer);
+      c.msgs.push({ id, dir: 'out', ts: Date.now(), body: '', state: 'sending', file: { f: 'e'.repeat(32), name: 'notes.pdf', mime: 'application/pdf', size: 30000, sha: 'ef'.repeat(32), n: 2 }, got: 2, done: true });
+      tx.index.convs[peer] = { ...tx.index.convs[peer], lastTs: Date.now() };
+    });
+  }, PEER);
+  await page.waitForSelector(tid('chat-send-progress'), { timeout: 15000 });
+  await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+  assert.equal(await page.getAttribute(tid('chat-send-progress'), 'aria-valuenow'), '0');
+  await page.evaluate(() => window.__track.onProgress(1, 2));
+  assert.equal(await page.getAttribute(tid('chat-send-progress'), 'aria-valuenow'), '50');
+  assert.match(await page.textContent(tid('chat-send-progress')), /50%/);
+  await sleep(500);
+  await shot(page, 'chatui-05b-sending');
 
   // Someone's tip is their word: worded as a claim (here for someone else), never as money that arrived; a file
   // no longer kept says so.

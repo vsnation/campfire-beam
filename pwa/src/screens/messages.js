@@ -27,7 +27,7 @@ import { displayText, BODY_MAX_CHARS } from '../lib/chat_proto.js';
 import { t, tk, dateLocale } from '../lib/i18n.js';
 import { exportChatsSheet, pickChatsFile } from './chat_backup_ui.js';
 import { groupAvatar, groupName, inviteRow, hiddenInvites, createGroupSheet, findGroupsSheet } from './chat_groups_ui.js';
-import { richParts, richKey, messageMenu, onHold, replyBar, attachButton, voiceButton, formatText, swipeToReply, composerKeys, doubleTapReact, jumpTo, parseTip, startTip, forgetMedia } from './chat_rich_ui.js';
+import { richParts, richKey, messageMenu, onHold, replyBar, attachButton, voiceButton, formatText, swipeToReply, composerKeys, commandHints, doubleTapReact, jumpTo, parseTip, startTip, forgetMedia } from './chat_rich_ui.js';
 
 const POLL_MS = 5000;
 const QUOTE_DEBOUNCE_MS = 400;
@@ -712,7 +712,8 @@ export function chatThread(app, params = {}) {
   const formatBar = composerKeys(box, { getReply: () => replyTo, setReply: startReply, lastMessage: () => lastMsg, onChange: () => (grow(), swapSend()) });
   put(composerIn, attach, box, sendBtn, mic);
   swapSend();
-  const composer = h('div', { class: 'chat-composer' }, replySlot, formatBar, composerIn);
+  const hints = commandHints(box, { getReply: () => replyTo, group: false, onChange: () => (grow(), swapSend()) });
+  const composer = h('div', { class: 'chat-composer' }, replySlot, hints, formatBar, composerIn);
 
   // Blocked: their messages are dropped unread and get no delivery note; the bar says so, with the way back.
   let blocked = false;
@@ -722,7 +723,7 @@ export function chatThread(app, params = {}) {
         composer,
         h('div', { class: 'chat-blocked', 'data-testid': 'chat-blocked' }, h('span', { text: t('You blocked {name}.', { name: peer ? at(peer.name) : '' }) }), h('button', { class: 'btn btn-text btn-small', type: 'button', onclick: () => setBlocked(false) }, t('Unblock'))),
       );
-    } else put(composer, replySlot, formatBar, composerIn);
+    } else put(composer, replySlot, hints, formatBar, composerIn);
   }
   async function setBlocked(on) {
     try {

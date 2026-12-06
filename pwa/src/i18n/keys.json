@@ -14251,6 +14251,14 @@
       "screens/chat_groups_ui.js"
     ]
   },
+  "Sending… {pct}%": {
+    "where": [
+      "screens/chat_rich_ui.js"
+    ],
+    "placeholders": [
+      "pct"
+    ]
+  },
   "This file arrived damaged and is not shown.": {
     "where": [
       "screens/chat_rich_ui.js"
@@ -14385,6 +14393,16 @@
     ],
     "placeholders": [
       "who"
+    ]
+  },
+  "Getting the photo ready…": {
+    "where": [
+      "screens/chat_rich_ui.js"
+    ]
+  },
+  "Getting the file ready…": {
+    "where": [
+      "screens/chat_rich_ui.js"
     ]
   },
   "This photo could not be made small enough to send.": {
@@ -14562,6 +14580,41 @@
     ]
   },
   "Quote": {
+    "where": [
+      "screens/chat_rich_ui.js"
+    ]
+  },
+  "Commands": {
+    "where": [
+      "screens/chat_rich_ui.js"
+    ]
+  },
+  "amount": {
+    "where": [
+      "screens/chat_rich_ui.js"
+    ]
+  },
+  "Tip whoever wrote the message you are answering. Your wallet asks you to approve it.": {
+    "where": [
+      "screens/chat_rich_ui.js"
+    ]
+  },
+  "username": {
+    "where": [
+      "screens/chat_rich_ui.js"
+    ]
+  },
+  "Send BEAM to someone by their @name. Your wallet asks you to approve it.": {
+    "where": [
+      "screens/chat_rich_ui.js"
+    ]
+  },
+  "Send BEAM to this person. Your wallet asks you to approve it.": {
+    "where": [
+      "screens/chat_rich_ui.js"
+    ]
+  },
+  "Add an asset id at the end for a token; without one it is BEAM.": {
     "where": [
       "screens/chat_rich_ui.js"
     ]

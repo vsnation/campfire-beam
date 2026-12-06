@@ -67,6 +67,12 @@ export function textButton(label, onclick, extra = {}) {
 }
 
 let toastTimer = null;
+/** Takes away the toast on screen, if any (one that said "wait" once the wait is over). */
+export function hideToast() {
+  clearTimeout(toastTimer);
+  document.querySelectorAll('.toast').forEach((el) => el.remove());
+}
+
 export function toast(message, ms = 2600) {
   document.querySelectorAll('.toast').forEach((el) => el.remove());
   const box = h('div', { class: 'toast', role: 'status', text: message });

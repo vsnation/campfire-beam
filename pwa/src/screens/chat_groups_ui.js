@@ -13,7 +13,7 @@ import { cleanName, nameProblem, groupNameProblem, GROUP_ROLE, GROUP_NAME_MAX } 
 import { displayText, BODY_MAX_CHARS, groupTo } from '../lib/chat_proto.js';
 import { t, dateLocale } from '../lib/i18n.js';
 import { chatOf, why, at, avatar, poller, dayLabel, TICKS, TICK_WORDS, GROUP_MS } from './messages.js';
-import { richParts, richKey, messageMenu, onHold, replyBar, attachButton, voiceButton, formatText, swipeToReply, composerKeys, doubleTapReact, jumpTo, parseTip, startTip } from './chat_rich_ui.js';
+import { richParts, richKey, messageMenu, onHold, replyBar, attachButton, voiceButton, formatText, swipeToReply, composerKeys, commandHints, doubleTapReact, jumpTo, parseTip, startTip } from './chat_rich_ui.js';
 
 // A new group's room: every message goes to each member's address, so a large group makes each message slow
 // to send. The contract allows 500; a group can be enlarged later by its admins.
@@ -352,7 +352,8 @@ export function groupThread(app, params = {}) {
   const formatBar = composerKeys(box, { getReply: () => replyTo, setReply: startReply, lastMessage: () => lastMsg, onChange: () => (grow(), swapSend()) });
   put(composerIn, attachButton(app, chat, key, helpers), box, sendBtn, mic);
   swapSend();
-  const composer = h('div', { class: 'chat-composer' }, replySlot, formatBar, composerIn);
+  const hints = commandHints(box, { getReply: () => replyTo, group: true, onChange: () => (grow(), swapSend()) });
+  const composer = h('div', { class: 'chat-composer' }, replySlot, hints, formatBar, composerIn);
 
   async function load(fresh = false) {
     try {
