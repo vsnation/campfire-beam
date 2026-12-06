@@ -60,6 +60,17 @@ async function awake(p) {
 }
 
 /** Waits for a payment to complete, unlocking the wallet whenever it locked itself meanwhile. */
+/** Synced and able to send, unlocking again whenever the idle lock closes the wallet while it catches up. */
+async function readyToSend(p, label, timeoutMs = 30 * 60000) {
+  const t0 = Date.now();
+  for (;;) {
+    await awake(p);
+    if (await p.evaluate(() => Boolean(window.__campfire.running() && window.__campfire.sync().canSend)).catch(() => false)) return;
+    if (Date.now() - t0 > timeoutMs) throw new Error(`${label}: not able to send after ${Math.round(timeoutMs / 60000)} min`);
+    await sleep(10000);
+  }
+}
+
 async function waitTx(p, pred, label, timeoutMs = 25 * 60000) {
   const t0 = Date.now();
   let seen = '';
@@ -205,11 +216,12 @@ async function openChatByName(p, name) {
   await sleep(1500);
 }
 
-async function sendText(p, text) {
+// waitFor: the text as shown (formatting marks are drawn, not shown), when it differs from what is typed
+async function sendText(p, text, waitFor = text) {
   await awake(p);
   await p.fill(tid('chat-compose'), text);
   await p.click(tid('chat-send'));
-  await p.waitForFunction((tx) => [...document.querySelectorAll('[data-testid="chat-msg"][data-dir="out"]')].some((m) => m.textContent.includes(tx) && ['sent', 'delivered'].includes(m.dataset.state)), text, { timeout: 120000 });
+  await p.waitForFunction((tx) => [...document.querySelectorAll('[data-testid="chat-msg"][data-dir="out"]')].some((m) => m.textContent.includes(tx) && ['sent', 'delivered'].includes(m.dataset.state)), waitFor, { timeout: 120000 });
 }
 
 async function waitIn(p, text, timeout = 10 * 60000) {
@@ -239,15 +251,13 @@ try {
     (async () => {
       await restoreFunder(A, funderWords(), pwA, 'live-chat-a');
       await waitHome(A, { timeout: 20 * 60000 });
-      await waitSynced(A, 15 * 60000);
-      await A.waitForFunction(() => window.__campfire.sync().canSend, null, { timeout: 300000 });
+      await readyToSend(A, 'A');
     })(),
     (async () => {
       if (wordsB.length === 12) await restoreFunder(B, wordsB, pwB, 'live-chat-b');
       else keepThrowaway('CHATB', (await createWallet(B, { password: pwB })).words);
       await waitHome(B, { timeout: 20 * 60000 });
-      await waitSynced(B, 15 * 60000);
-      await B.waitForFunction(() => window.__campfire.sync().canSend, null, { timeout: 300000 });
+      await readyToSend(B, 'B');
     })(),
   ]);
   await sleep(8000);
@@ -292,7 +302,7 @@ try {
   // ---------------------------------------------------------------- replies, formatting, a photo, voice, a poll, a tip
   if (process.env.LIVE_RICH !== '0') {
     // A is in the chat with B (from above). Formatting, then a photo.
-    await sendText(A, 'This is **bold**, _italic_ and `code`');
+    await sendText(A, 'This is **bold**, _italic_ and `code`', 'This is bold, italic and code');
     const jpg = join(PHOTO_DIR, 'photo.jpg');
     await A.evaluate(async () => {
       const c = document.createElement('canvas');
@@ -385,7 +395,8 @@ try {
     if ((await A.inputValue(tid('send-amount'))) !== '0.0001') throw new Error('the tip did not fill Send');
     if (BigInt((await total(A, 0)).available) !== before) throw new Error('something moved before approval');
     await shot(A, 'live-chat-A-22-tip-send');
-    await A.click(tid('send-review'));
+    await A.waitForFunction(() => !document.querySelector('[data-testid="review"]').disabled, null, { timeout: 60000 });
+    await A.click(tid('review'));
     await waitScreen(A, 'review');
     await shot(A, 'live-chat-A-23-tip-review');
     await A.click(tid('confirm-send'));
