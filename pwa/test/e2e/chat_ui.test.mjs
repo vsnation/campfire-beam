@@ -62,7 +62,7 @@ test('a conversation: formatting, quotes, reactions, a poll; swipe to reply; the
   await page.evaluate((pk) => window.__campfire.go('chatThread', { pk, name: 'carol' }), PEER);
   await waitScreen(page, 'chatThread');
   await page.waitForFunction(() => document.querySelectorAll('[data-testid="chat-msg"]').length === 31, null, { timeout: 30000 });
-  const fmt = page.locator(`[data-msg-id="${'0'.repeat(29)}064"]`); // message 100
+  const fmt = page.locator(`[data-msg-id$=":${'0'.repeat(29)}064"]`); // message 100
   assert.equal(await fmt.locator('strong').textContent(), 'bold');
   assert.equal(await fmt.locator('em').textContent(), 'italic');
   assert.equal(await fmt.locator('s').textContent(), 'gone');
@@ -80,7 +80,7 @@ test('a conversation: formatting, quotes, reactions, a poll; swipe to reply; the
   assert.match(await page.textContent(tid('chat-poll')), /Lunch at noon\?.*Votes: 1/s);
   assert.match(await page.textContent(tid('chat-file-wait')), /1 of 2/);
   // Telegram's blocks: a quote block, nesting, a spoiler (hidden until tapped), a code block with its language
-  const rich = page.locator(`[data-msg-id="${'0'.repeat(29)}068"]`); // message 104
+  const rich = page.locator(`[data-msg-id$=":${'0'.repeat(29)}068"]`); // message 104
   assert.match(await rich.locator(tid('chat-blockquote')).textContent(), /What the docs say\non two lines/);
   assert.equal(await rich.locator('strong em').textContent(), 'with italic');
   assert.equal(await rich.locator(tid('chat-code-block')).locator('.code-head span').textContent(), 'js');
@@ -111,7 +111,7 @@ test('a conversation: formatting, quotes, reactions, a poll; swipe to reply; the
   const box = await fmt.boundingBox();
   const y = box.y + box.height / 2;
   await page.evaluate(({ x, y }) => {
-    const el = document.querySelector(`[data-msg-id="${'0'.repeat(29)}064"]`);
+    const el = document.querySelector(`[data-msg-id$=":${'0'.repeat(29)}064"]`);
     const touch = (type, cx) => el.dispatchEvent(new TouchEvent(type, { bubbles: true, touches: type === 'touchend' ? [] : [new Touch({ identifier: 1, target: el, clientX: cx, clientY: y })], changedTouches: [new Touch({ identifier: 1, target: el, clientX: cx, clientY: y })] }));
     touch('touchstart', x);
     for (let d = 10; d <= 80; d += 10) touch('touchmove', x - d);
