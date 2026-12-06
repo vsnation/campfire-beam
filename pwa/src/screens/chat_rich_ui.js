@@ -232,7 +232,8 @@ function attachment(chat, conv, m, refresh, nameOf, app = null) {
         const tx = await wallet.txStatus(m.tip.txId).catch(() => null);
         // the payment's own figures where the wallet has them (a chat message is only its sender's word)
         const value = tx && tx.value != null && /^[0-9]+$/.test(String(tx.value)) ? BigInt(tx.value) : BigInt(m.tip.amount);
-        app.go('txStatus', { txId: m.tip.txId, amount: value, assetId: aid, fee: tx && tx.fee != null ? BigInt(tx.fee) : 0n, address: (tx && tx.receiver) || '' });
+        const asset = tx && tx.asset_id != null && Number.isSafeInteger(Number(tx.asset_id)) ? Number(tx.asset_id) : aid;
+        app.go('txStatus', { txId: m.tip.txId, amount: value, assetId: asset, fee: tx && tx.fee != null ? BigInt(tx.fee) : 0n, address: (tx && tx.receiver) || '' });
       };
       return fbRow({ class: 'tip tip-open', type: 'button', 'data-testid': 'chat-tip', 'aria-label': t('{amount}: open the payment', { amount }), onclick: open }, icon('send'), h('strong', { text: amount }), s, icon('chevron'));
     }
@@ -1137,7 +1138,8 @@ export function doubleTapReact(el, chat, conv, m, refresh, app = null) {
         // (a reaction, a link, the next message), that, as if the switch had not been there
         const under = document.elementFromPoint(e.clientX, e.clientY);
         if (under && el.contains(under) && !under.closest(NOT_FOR_REACTING)) fire(at.x, at.y);
-        else if (under && typeof under.click === 'function') under.click();
+        // (a click that bubbles: an icon inside a button or link reaches it, as the finger's own tap would)
+        else if (under) under.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, view: window, clientX: e.clientX, clientY: e.clientY }));
       });
     };
     // (no timed fallback: a click arriving late would land on the switch and count as a second tap)
