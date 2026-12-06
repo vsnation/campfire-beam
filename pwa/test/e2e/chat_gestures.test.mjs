@@ -121,6 +121,12 @@ for (const engine of ENGINES) {
       await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
       await sleep(400);
       const ios = engine === 'webkit';
+      // Android's Vibration API, counted (an iPhone has none: its ticks come from the native switches)
+      await page.evaluate(() => {
+        window.__buzz = [];
+        if (navigator.vibrate) navigator.vibrate = (ms) => (window.__buzz.push(ms), true);
+      });
+      assert.equal(await page.evaluate(() => typeof navigator.vibrate === 'function'), !ios, `${engine}: the Vibration API is there on Android only`);
 
       // Touch screens: a press selects nothing in a bubble, shows no system callout, flashes no grey.
       const css = await page.evaluate((sel) => {
@@ -222,14 +228,20 @@ for (const engine of ENGINES) {
       await page.locator(`${MSG(9)} .react.mine`).tap();
       await page.waitForFunction((sel) => !document.querySelector(`${sel} .react.mine`), MSG(9), { timeout: 3000 });
 
+      // Felt where a phone can: Android buzzed for the long press, the swipe's reply point and the double tap
+      if (!ios) assert.ok((await page.evaluate(() => window.__buzz.length)) >= 4, `${engine}: buzzes (${await page.evaluate(() => JSON.stringify(window.__buzz))})`);
+      // every tap target in the chat carries the iPhone switch on an iPhone, none elsewhere
+      assert.equal(await page.locator(`${tid('chat-attach')} .tick-switch`).count(), ios ? 1 : 0, `${engine}: + ticks on an iPhone`);
       // 7. Send keeps the keyboard's box focused (no keyboard drop and come back), and on an iPhone ticks.
       // (the box and Send are off for a wallet with no @name yet: switched on for this check)
       await page.evaluate(() => document.querySelectorAll('[data-testid="chat-compose"], [data-testid="chat-send"]').forEach((x) => (x.disabled = false)));
       await page.locator(tid('chat-compose')).tap();
       await page.fill(tid('chat-compose'), 'hello');
       assert.equal(await page.locator(`${tid('chat-send')} .tick-switch`).count(), ios ? 1 : 0, `${engine}: Send ticks on an iPhone only`);
+      const before = await page.evaluate(() => window.__buzz.length);
       await page.locator(tid('chat-send')).tap();
       await sleep(300);
+      if (!ios) assert.ok((await page.evaluate(() => window.__buzz.length)) > before, `${engine}: Send buzzes`);
       assert.equal(await page.evaluate(() => document.activeElement && document.activeElement.dataset.testid), 'chat-compose', `${engine}: the box keeps its focus after Send`);
 
       // 8. "/" lists /tip; a tap writes it.
@@ -246,6 +258,13 @@ for (const engine of ENGINES) {
       await shot(page, `gestures-${engine}-04-commands`);
       await page.locator(tid('chat-compose')).press('Enter');
       assert.equal(await page.inputValue(tid('chat-compose')), '/tip @carol ');
+      // Esc closes the list (until the text changes)
+      await page.fill(tid('chat-compose'), '/');
+      await page.waitForSelector(`${tid('chat-cmd-hints')}:not(.hidden)`, { timeout: 3000 });
+      await page.locator(tid('chat-compose')).press('Escape');
+      assert.equal(await page.locator(`${tid('chat-cmd-hints')}.hidden`).count(), 1, `${engine}: Esc closes the list`);
+      await page.locator(tid('chat-compose')).press('t');
+      await page.waitForSelector(`${tid('chat-cmd-hints')}:not(.hidden)`, { timeout: 3000 });
       assert.equal(await page.locator('[data-testid="chat-msg"]', { hasText: /^\/$/ }).count(), 0, 'no "/" message');
 
       assert.deepEqual(rec.errors, [], `${engine}: no page errors`);

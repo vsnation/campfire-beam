@@ -24,7 +24,7 @@ import { syncReason } from '../lib/sync.js';
 import { chatFor, forgetChat, cleanName, nameProblem, ChatError, NAME_MAX } from '../lib/chat.js';
 import { chatVaultFor } from '../lib/chat_vault.js';
 import { displayText, BODY_MAX_CHARS } from '../lib/chat_proto.js';
-import { haptic, tickOnTap } from '../lib/haptics.js';
+import { tapFeedback } from '../lib/haptics.js';
 import { t, tk, dateLocale } from '../lib/i18n.js';
 import { exportChatsSheet, pickChatsFile } from './chat_backup_ui.js';
 import { groupAvatar, groupName, inviteRow, hiddenInvites, createGroupSheet, findGroupsSheet } from './chat_groups_ui.js';
@@ -495,7 +495,7 @@ export function chatThread(app, params = {}) {
   let sentHello = false;
   const list = h('div', { class: 'chat-thread', 'data-testid': 'chat-thread', role: 'log', 'aria-live': 'polite' });
   const box = h('textarea', { class: 'input chat-input', rows: '1', maxlength: String(BODY_MAX_CHARS), placeholder: t('Message'), 'aria-label': t('Message'), 'data-testid': 'chat-compose' });
-  const sendBtn = tickOnTap(h('button', { class: 'chat-send', type: 'button', 'aria-label': t('Send'), 'data-testid': 'chat-send', disabled: true }, icon('plane')));
+  const sendBtn = tapFeedback(h('button', { class: 'chat-send', type: 'button', 'aria-label': t('Send'), 'data-testid': 'chat-send', disabled: true }, icon('plane')), 'light');
   // A tap on Send leaves the keyboard up (the box keeps its focus), as messengers do: no drop and come back.
   sendBtn.addEventListener('mousedown', (e) => e.preventDefault());
   const gone = h('div', { class: 'hidden' });
@@ -624,8 +624,9 @@ export function chatThread(app, params = {}) {
     if (!body) return;
     // "/tip 2.5": not a message. The wallet's Send review asks for approval; nothing is paid from here.
     const tip = text == null ? parseTip(body) : null;
-    // "/tip" with no amount (or one this cannot read) is a tip not finished: said, never posted as a message.
-    if (!tip && text == null && /^\/tip(\s|$)/i.test(body)) return toast(t('To tip, write the amount after /tip, for example /tip 1.5. Nothing was sent.'));
+    // "/tip" (with a name, or an amount this cannot read) is a tip not finished: said, never posted as a message.
+    // Other text that starts with "/tip" ("/tip is broken") is an ordinary message.
+    if (!tip && text == null && /^\/tip(\s+@\S*)?(\s+[0-9.,#]+)*\s*$/i.test(body)) return toast(t('To tip, write the amount after /tip, for example /tip 1.5. Nothing was sent.'));
     if (tip) {
       // Who gets it, read again now: the address must be the one their name holds at this moment.
       let to;
@@ -666,13 +667,13 @@ export function chatThread(app, params = {}) {
   }
   box.addEventListener('input', grow);
   box.addEventListener('keydown', (e) => {
-    if (e.key === 'Enter' && !e.shiftKey && !e.isComposing && window.matchMedia('(pointer: fine)').matches) { // i18n-ignore: a CSS media query
+    // (not while an IME finishes a word, keyCode 229 in Safari; not while the "/" list is open: Enter picks there)
+    if (e.key === 'Enter' && !e.shiftKey && !e.isComposing && e.keyCode !== 229 && !hints.open() && window.matchMedia('(pointer: fine)').matches) { // i18n-ignore: a CSS media query
       e.preventDefault();
       send();
     }
   });
   sendBtn.addEventListener('click', () => {
-    haptic('light');
     send();
     box.focus();
   });

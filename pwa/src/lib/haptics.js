@@ -5,7 +5,7 @@
 // - iPhone: Safari has no Vibration API. Since iOS 18 a native switch (<input type="checkbox" switch>) ticks the
 //   Taptic Engine when it is toggled, and since iOS 26.5 only when a finger's own tap lands on it (a script
 //   toggling it no longer ticks). So on an iPhone a tap on a button can tick, through an invisible switch laid
-//   over it (tickOnTap), but a double tap, a long press or a swipe cannot: none of those is a tap on a switch.
+//   over it (tapFeedback), but a double tap, a long press or a swipe cannot: none of those is a tap on a switch.
 import { h } from './dom.js';
 
 const PATTERNS = { light: 8, medium: 14, select: 5 };
@@ -26,11 +26,17 @@ export function haptic(kind = 'light', nav = globalThis.navigator) {
 }
 
 /**
- * On an iPhone, a tap on `btn` ticks like a native switch: an invisible switch lies over the button and takes
- * the finger's tap; the click then reaches the button as before. Elsewhere it changes nothing. Returns btn.
+ * A tap on `btn` is felt, on every phone that can: on Android a short buzz; on an iPhone a tick, through an
+ * invisible native switch laid over the button (it takes the finger's tap; the click then reaches the button as
+ * before). On a computer or a tablet without a motor nothing changes: the button's own press look is the feedback.
+ * Returns btn.
  */
-export function tickOnTap(btn, nav = globalThis.navigator) {
-  if (!btn || !isIos(nav)) return btn;
+export function tapFeedback(btn, kind = 'select', nav = globalThis.navigator) {
+  if (!btn) return btn;
+  if (!isIos(nav)) {
+    btn.addEventListener('click', () => haptic(kind, nav));
+    return btn;
+  }
   const sw = h('input', { type: 'checkbox', class: 'tick-switch', tabindex: '-1', 'aria-hidden': 'true' });
   // the attribute itself: Safari reads the attribute, and a reflected property can be dropped
   sw.setAttribute('switch', '');

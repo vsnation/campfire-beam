@@ -68,13 +68,13 @@ export function textButton(label, onclick, extra = {}) {
 
 let toastTimer = null;
 /**
- * Takes away a toast (one that said "wait", once the wait is over): `which`, the one toast() returned, only if
- * it is still the one on screen; without it, whatever toast is up.
+ * Takes away a toast (one that said "wait", once the wait is over): `which`, the one toast() returned, and only
+ * while it is still on screen. Without one, nothing: another note is never wiped by someone else's wait ending.
  */
 export function hideToast(which = null) {
-  if (which && !which.isConnected) return;
+  if (!which || !which.isConnected) return;
   clearTimeout(toastTimer);
-  (which ? [which] : document.querySelectorAll('.toast')).forEach((el) => el.remove());
+  which.remove();
 }
 
 export function toast(message, ms = 2600) {
