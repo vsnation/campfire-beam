@@ -210,12 +210,14 @@ function pollView(chat, conv, m, refresh) {
   const mine = new Set(votes.me || []);
   const choose = async (i) => {
     const next = m.poll.multi ? (mine.has(i) ? [...mine].filter((x) => x !== i) : [...mine, i]) : mine.has(i) ? [] : [i];
+    let shown = false;
+    const saved = () => ((shown = true), refresh());
     try {
-      await chat.vote(conv, m, next);
+      await chat.vote(conv, m, next, { saved });
     } catch (e) {
       toast(e.message);
     }
-    refresh();
+    if (!shown) refresh();
   };
   return h(
     'div',
@@ -247,10 +249,7 @@ function reactionsRow(chat, conv, m, refresh) {
     'div',
     { class: 'reacts', 'data-testid': 'chat-reacts' },
     ...[...by].map(([e, ks]) =>
-      h('button', { class: `react${ks.includes('me') ? ' mine' : ''}`, type: 'button', onclick: async () => {
-        await chat.react(conv, m, ks.includes('me') ? '' : e).catch((x) => toast(x.message));
-        refresh();
-      } }, `${e}${ks.length > 1 ? ` ${ks.length}` : ''}`), // i18n-ignore: an emoji and a count
+      h('button', { class: `react${ks.includes('me') ? ' mine' : ''}`, type: 'button', onclick: () => reactNow(chat, conv, m, ks.includes('me') ? '' : e, refresh) }, `${e}${ks.length > 1 ? ` ${ks.length}` : ''}`), // i18n-ignore: an emoji and a count
     ),
   );
 }
@@ -274,8 +273,7 @@ export function messageMenu(chat, conv, m, { onReply, refresh, app = null }) {
       ...QUICK_REACTIONS.map((e) => {
         const b = h('button', { class: `react-big${app && favReaction(app) === e ? ' fav' : ''}`, type: 'button', 'data-testid': 'chat-react-pick', 'aria-label': e, onclick: async () => {
           close();
-          await chat.react(conv, m, (m.reacts || {}).me === e ? '' : e).catch((x) => toast(x.message));
-          refresh();
+          await reactNow(chat, conv, m, (m.reacts || {}).me === e ? '' : e, refresh);
         } }, e);
         // Long press (or right click) on a reaction: it becomes this wallet's double-tap reaction.
         if (app) {
@@ -781,14 +779,67 @@ export function composerKeys(box, { getReply, setReply, lastMessage, onChange })
   return bar;
 }
 
-/** Double-tap (or double-click) a message to send this wallet's favourite reaction; again takes it back. */
+/** A reaction (or '' to take it back), drawn as soon as it is kept on this device: sending it can take seconds. */
+async function reactNow(chat, conv, m, emoji, refresh) {
+  let shown = false;
+  await chat.react(conv, m, emoji, { saved: () => ((shown = true), refresh()) }).catch((x) => toast(x.message));
+  if (!shown) refresh();
+}
+
+// Parts of a bubble that a tap already means something on: a double tap there is not a reaction.
+const NOT_FOR_REACTING = 'a, button, audio, img, input, textarea, .poll, .chat-link, .spoiler:not(.shown)'; // i18n-ignore: a CSS selector
+const TAP_MS = 350; // the most a tap, and the gap between two taps, may last
+const TAP_SLOP = 30; // how far apart (px) the two taps may land
+
+/**
+ * Double-tap (or double-click) a message to send this wallet's favourite reaction; again takes it back.
+ * The taps are counted here: phones, iPhone Safari above all, do not reliably turn two taps into a dblclick.
+ */
 export function doubleTapReact(el, chat, conv, m, refresh, app = null) {
-  el.addEventListener('dblclick', async (e) => {
-    if (e.target.closest('a, button, audio, img, .poll')) return;
-    e.preventDefault();
+  let start = null; // the finger down now: where, when, and whether it began on something tappable
+  let last = null; // the tap before: where and when
+  let touchedAt = 0;
+  let busy = false;
+  const fire = async () => {
+    if (busy) return;
+    busy = true;
+    if (navigator.vibrate) navigator.vibrate(10);
     const fav = favReaction(app);
-    await chat.react(conv, m, (m.reacts || {}).me === fav ? '' : fav).catch((x) => toast(x.message));
-    refresh();
+    await reactNow(chat, conv, m, (m.reacts || {}).me === fav ? '' : fav, refresh);
+    busy = false;
+  };
+  el.addEventListener('touchstart', (e) => {
+    const p = e.touches.length === 1 ? e.touches[0] : null;
+    start = p ? { x: p.clientX, y: p.clientY, t: Date.now(), skip: Boolean(e.target.closest(NOT_FOR_REACTING)) } : null;
+    if (!p) last = null;
+  }, { passive: true });
+  el.addEventListener('touchmove', (e) => {
+    const p = e.touches[0];
+    if (start && p && Math.hypot(p.clientX - start.x, p.clientY - start.y) > 10) start = null; // a scroll or a swipe
+  }, { passive: true });
+  el.addEventListener('touchend', (e) => {
+    touchedAt = Date.now();
+    const s = start;
+    start = null;
+    if (!s || s.skip || touchedAt - s.t > TAP_MS) {
+      last = null;
+      return;
+    }
+    if (last && s.t - last.t < TAP_MS && Math.hypot(s.x - last.x, s.y - last.y) < TAP_SLOP) {
+      last = null;
+      // no zoom, no second click and no word selected: the double tap was the reaction
+      if (e.cancelable) e.preventDefault();
+      fire();
+      return;
+    }
+    last = { x: s.x, y: s.y, t: touchedAt };
+  });
+  el.addEventListener('dblclick', (e) => {
+    if (Date.now() - touchedAt < 800) return; // made by a finger: counted above
+    if (e.target.closest(NOT_FOR_REACTING)) return;
+    e.preventDefault();
+    window.getSelection()?.removeAllRanges();
+    fire();
   });
 }
 

@@ -155,6 +155,42 @@ test('a conversation: formatting, quotes, reactions, a poll; swipe to reply; the
     b.value = '';
     b.blur();
   });
+  // Double tap: counted from the touches themselves (iPhone Safari sends no dblclick for them), once per double tap,
+  // never for two slow taps or on a link; a mouse double click too. Each counted double tap buzzes once (10 ms).
+  await page.evaluate(() => {
+    window.__buzz = 0;
+    navigator.vibrate = (ms) => ((window.__buzz += ms === 10 ? 1 : 0), true);
+  });
+  const buzzes = () => page.evaluate(() => window.__buzz);
+  const tapTwice = async (loc, gap) => {
+    await loc.scrollIntoViewIfNeeded();
+    const b = await loc.boundingBox();
+    const [x, y] = [b.x + Math.min(20, b.width / 2), b.y + b.height / 2];
+    await page.touchscreen.tap(x, y);
+    await sleep(gap);
+    await page.touchscreen.tap(x, y);
+    await sleep(400);
+  };
+  const seven = page.locator('[data-testid="chat-msg"]', { hasText: 'Message number 7' }).locator('.text');
+  await page.evaluate(() => {
+    window.__noDbl = (e) => e.stopPropagation();
+    document.addEventListener('dblclick', window.__noDbl, true); // as on an iPhone
+  });
+  await tapTwice(seven, 120);
+  assert.equal(await buzzes(), 1, 'a double tap reacts without any dblclick');
+  await page.evaluate(() => document.removeEventListener('dblclick', window.__noDbl, true));
+  await tapTwice(seven, 120);
+  assert.equal(await buzzes(), 2, 'once, when the browser sends a dblclick as well');
+  await tapTwice(seven, 600);
+  assert.equal(await buzzes(), 2, 'two slow taps are not a double tap');
+  await tapTwice(fmt.locator(tid('chat-link')), 120);
+  assert.equal(await buzzes(), 2, 'a double tap on a link is not a reaction');
+  await page.keyboard.press('Escape'); // the link's "open?" sheet, if one opened
+  await sleep(300);
+  await seven.dblclick();
+  await sleep(400);
+  assert.equal(await buzzes(), 3, 'a mouse double click reacts');
+  await sleep(1500);
   // the menu: reactions and actions
   await page.locator('[data-testid="chat-msg"]', { hasText: 'Message number 3' }).click({ button: 'right' });
   await page.waitForSelector(tid('chat-react-pick'));

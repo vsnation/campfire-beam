@@ -493,7 +493,19 @@ test('a photo goes in pieces and arrives whole; a reply, a reaction and a poll v
   assert.ok(f.bytes.every((b, i) => b === bytes[i]));
   // reply, reaction, poll + vote
   await bob.chat.post(A, { text: 'nice', re: await bob.chat.targetOf(A, m) });
-  await bob.chat.react(A, m, '❤️');
+  // The screen is told once the reaction is kept here, before it is sent: it shows at once, even in a slow group.
+  const inboxRows = () => [...net.inboxes.values()].reduce((n, rows) => n + rows.length, 0);
+  const sentBefore = inboxRows();
+  let seenAtSave = null;
+  await bob.chat.react(A, m, '❤️', {
+    saved: () => {
+      seenAtSave = inboxRows();
+      throw new Error('a redraw that fails does not stop the send');
+    },
+  });
+  assert.equal(seenAtSave, sentBefore, 'told before anything was sent');
+  assert.equal(inboxRows(), sentBefore + 1, 'and sent after');
+  assert.equal((await bob.chat.messages(A)).find((x) => x.id === m.id).reacts.me, '❤️');
   await alice.chat.post(B, { poll: { q: 'Lunch?', opts: ['yes', 'no'], multi: false } });
   await alice.chat.receive();
   const am = await alice.chat.messages(B);

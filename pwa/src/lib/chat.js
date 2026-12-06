@@ -1031,20 +1031,22 @@ export function createChat(deps0) {
     },
 
     /** A reaction (an emoji, or '' to take it back) on message `msg` in a conversation; also kept here. */
-    async react(conv, msg, emoji) {
+    // opts.saved: called once the change is kept on this device, before it is sent (which can take a while in a
+    // group), so the screen shows it at once.
+    async react(conv, msg, emoji, opts = {}) {
       const tg = await this.targetOf(conv, msg);
       if (!tg) return;
-      return this.mark(conv, tg, 'react', { ...tg, e: emoji });
+      return this.mark(conv, tg, 'react', { ...tg, e: emoji }, opts);
     },
 
     /** A vote in poll `msg`: the chosen option indexes (none takes the vote back). */
-    async vote(conv, msg, options) {
+    async vote(conv, msg, options, opts = {}) {
       const tg = await this.targetOf(conv, msg);
       if (!tg) return;
-      return this.mark(conv, tg, 'vote', { ...tg, o: [...options].sort((a, b) => a - b) });
+      return this.mark(conv, tg, 'vote', { ...tg, o: [...options].sort((a, b) => a - b) }, opts);
     },
 
-    async mark(conv, tg, k, content) {
+    async mark(conv, tg, k, content, { saved = null } = {}) {
       const m = await me();
       if (!m.profile) throw new ChatError('noName', t('Choose your @name first: messages are signed with it.'));
       const body = JSON.stringify(content);
@@ -1059,6 +1061,13 @@ export function createChat(deps0) {
           else delete x.reacts.me;
         } else if (x.poll) x.votes = { ...(x.votes || {}), me: content.o };
       }, now());
+      if (saved) {
+        try {
+          saved();
+        } catch {
+          // the screen's redraw: never stops the send
+        }
+      }
       let targets = [];
       if (P.isGroupTo(conv)) {
         const view = await groupView(conv.slice(1));
