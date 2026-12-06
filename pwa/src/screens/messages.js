@@ -349,7 +349,8 @@ export default function messages(app) {
       h(
         'div',
         { class: 'card list chat-menu' },
-        c.group || c.blocked
+        // (someone with no name cannot write to you: nothing to block)
+        c.group || c.blocked || !c.name
           ? null
           : h('button', { class: 'row danger', type: 'button', 'data-testid': 'chat-row-block', onclick: async () => {
             close();
@@ -571,7 +572,7 @@ export function chatThread(app, params = {}) {
 
   function bubble(m, pos, msgs = []) {
     const time = new Date(m.ts).toLocaleTimeString(dateLocale(), { hour: '2-digit', minute: '2-digit' });
-    const rich = richParts(chat, pk, m, msgs, { nameOf: () => (peer ? at(peer.name) : ''), refresh: () => ((lastKeys = ''), render()) });
+    const rich = richParts(chat, pk, m, msgs, { nameOf: (k) => (peer && (!k || k === pk) ? at(peer.name) : ''), refresh: () => ((lastKeys = ''), render()) });
     // An imported message (brought in from a chats file) is never sent again from here.
     const failed = m.dir === 'out' && m.state === 'failed' && !m.imported;
     // Brought in from a chats file: marked, so a file cannot pass its messages off as ones that arrived here.

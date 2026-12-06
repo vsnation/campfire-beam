@@ -171,4 +171,51 @@ test('a conversation: formatting, quotes, reactions, a poll; swipe to reply; the
   await shot(page, 'chatui-05-menu');
   await page.click(tid('chat-delete-msg'));
   await page.waitForFunction(() => document.querySelectorAll('[data-testid="chat-msg"]').length === 30, null, { timeout: 10000 });
+
+  // Someone's tip is their word: worded as a claim (here for someone else), never as money that arrived; a file
+  // no longer kept says so.
+  await page.evaluate(async (peer) => {
+    const { openedChatVault } = await import('./lib/chat_vault.js');
+    const id = (n) => n.toString(16).padStart(32, '0');
+    const t0 = Date.now() - 60000;
+    await openedChatVault().change(async (tx) => {
+      const c = await tx.conv(peer);
+      c.msgs.push({ id: id(200), dir: 'in', ts: t0, body: '', tip: { amount: '250000000', aid: 0, to: peer } });
+      c.msgs.push({ id: id(201), dir: 'in', ts: t0 + 1, body: 'for the pizza', tip: { amount: '1500000000', aid: 36, to: `${'ee'.repeat(32)}00` } });
+      c.msgs.push({ id: id(202), dir: 'in', ts: t0 + 2, body: '', file: { f: id(8), name: 'p.jpg', mime: 'image/jpeg', size: 30000, sha: 'cd'.repeat(32), n: 2 }, got: 0, dropped: true });
+      tx.index.convs[peer] = { ...tx.index.convs[peer], lastTs: t0 + 2 };
+    });
+  }, PEER);
+  await page.waitForFunction(() => document.querySelectorAll('[data-testid="chat-tip"]').length === 2, null, { timeout: 15000 });
+  await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+  const tipText = await page.locator(tid('chat-tip')).first().textContent();
+  assert.match(tipText, /say/i, 'a tip shown to me is someone\'s word');
+  const iconBox = await page.locator(`${tid('chat-tip')} svg`).first().boundingBox();
+  assert.ok(iconBox.width <= 24, 'the tip icon is icon-sized');
+  await shot(page, 'chatui-06-tips');
+  // A chat in the list: a long press (a right click here) offers Delete and Block without opening it.
+  await page.evaluate(() => window.__campfire.go('messages'));
+  await waitScreen(page, 'messages');
+  await page.waitForSelector(tid('chat-row'), { timeout: 30000 });
+  await page.locator(tid('chat-row')).first().click({ button: 'right' });
+  await page.waitForSelector(tid('chat-row-delete'), { timeout: 10000 });
+  // Block only where there is someone to block (a person with no name cannot write)
+  const named = await page.locator(tid('chat-row')).first().getAttribute('data-name');
+  assert.equal(await page.locator(tid('chat-row-block')).count(), named ? 1 : 0);
+  await shot(page, 'chatui-07-row-menu');
+  await page.keyboard.press('Escape');
+  // the same thread in light, and on a desktop
+  await page.evaluate(() => window.__campfire.go('settings'));
+  await waitScreen(page, 'settings');
+  await page.selectOption(tid('theme-select'), 'light');
+  await page.evaluate((pk) => window.__campfire.go('chatThread', { pk, name: 'carol' }), PEER);
+  await waitScreen(page, 'chatThread');
+  await page.waitForSelector(tid('chat-tip'));
+  await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+  await sleep(500);
+  await shot(page, 'chatui-08-tips-light');
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await sleep(500);
+  await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+  await shot(page, 'chatui-09-desktop');
 });

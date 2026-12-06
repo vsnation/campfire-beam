@@ -1398,6 +1398,9 @@ details.more.card { padding: 12px 16px; }
 .bubble .file-card .t { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .bubble .file-card .s { font-size: 12px; opacity: 0.75; }
 .bubble .file-card.bad { cursor: default; color: var(--error); }
+/* a limit, not a fault: plain muted text */
+.bubble .file-card.gone { cursor: default; opacity: 0.75; font-size: 13px; }
+.bubble .file-card > svg { width: 22px; height: 22px; flex: none; }
 .spinner.small { width: 16px; height: 16px; border-width: 2px; }
 .bubble .poll { display: flex; flex-direction: column; gap: 6px; min-width: 220px; padding: 6px 6px 2px; }
 .bubble .poll .q { font-size: 15px; }

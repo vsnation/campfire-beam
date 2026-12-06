@@ -166,7 +166,7 @@ function attachment(chat, conv, m, refresh, nameOf) {
   if (!m.file) return null;
   const f = m.file;
   if (m.bad) return h('div', { class: 'file-card bad', 'data-testid': 'chat-file-bad' }, icon('alert'), h('span', { text: t('This file arrived damaged and is not shown.') }));
-  if (m.dropped) return h('div', { class: 'file-card bad', 'data-testid': 'chat-file-bad' }, icon('file'), h('span', { text: t('No longer kept on this device: a chat keeps a limited amount of files. Ask them to send it again if you need it.') }));
+  if (m.dropped) return h('div', { class: 'file-card gone', 'data-testid': 'chat-file-bad' }, icon('file'), h('span', { text: t('No longer kept on this device: a chat keeps a limited amount of files. Ask them to send it again if you need it.') }));
   if (!m.done) {
     // Files are not in chat backups; and pieces that have not come in an hour are not coming.
     if (m.imported) return h('div', { class: 'file-card bad', 'data-testid': 'chat-file-bad' }, icon('file'), h('span', { text: t('Files are not kept in chat backups.') }));
