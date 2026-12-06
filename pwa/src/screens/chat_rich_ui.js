@@ -19,6 +19,8 @@ import { haptic, tapFeedback } from '../lib/haptics.js';
 
 /** A button that is felt when tapped (a buzz on Android, a tick on an iPhone): see tapFeedback. */
 const fbButton = (props, ...children) => tapFeedback(h('button', props, ...children));
+/** The same for a wide row (a menu item, a poll option): a buzz on Android; on an iPhone none (no switch over it). */
+const fbRow = (props, ...children) => tapFeedback(h('button', props, ...children), 'select', globalThis.navigator, { iosTick: false });
 
 export const QUICK_REACTIONS = ['👍', '❤️', '😂', '😮', '😢', '🙏'];
 
@@ -280,7 +282,7 @@ function pollView(chat, conv, m, refresh) {
     h('strong', { class: 'q', text: displayText(m.poll.q) }),
     h('span', { class: 's', text: m.poll.multi ? t('Choose any') : t('Choose one') }),
     ...m.poll.opts.map((o, i) => {
-      const b = fbButton(
+      const b = fbRow(
         { class: `opt${mine.has(i) ? ' on' : ''}`, type: 'button', 'data-testid': 'chat-poll-opt', 'aria-pressed': String(mine.has(i)), onclick: () => choose(i) },
         h('span', { class: 'o', text: displayText(o) }),
         h('span', { class: 'n', text: String(counts[i]) }),
@@ -354,9 +356,9 @@ export function messageMenu(chat, conv, m, { onReply, refresh, app = null }) {
     h(
       'div',
       { class: 'card list chat-menu' },
-      fbButton({ class: 'row', type: 'button', 'data-testid': 'chat-reply', onclick: () => (close(), onReply(m)) }, icon('reply'), h('span', { class: 'main', text: t('Reply') })),
-      m.body ? fbButton({ class: 'row', type: 'button', 'data-testid': 'chat-copy', onclick: () => (close(), copyText(m.body, t('Copied'))) }, icon('copy'), h('span', { class: 'main', text: t('Copy text') })) : null,
-      fbButton({ class: 'row danger', type: 'button', 'data-testid': 'chat-delete-msg', onclick: async () => {
+      fbRow({ class: 'row', type: 'button', 'data-testid': 'chat-reply', onclick: () => (close(), onReply(m)) }, icon('reply'), h('span', { class: 'main', text: t('Reply') })),
+      m.body ? fbRow({ class: 'row', type: 'button', 'data-testid': 'chat-copy', onclick: () => (close(), copyText(m.body, t('Copied'))) }, icon('copy'), h('span', { class: 'main', text: t('Copy text') })) : null,
+      fbRow({ class: 'row danger', type: 'button', 'data-testid': 'chat-delete-msg', onclick: async () => {
         close();
         await chat.deleteMessage(conv, m.id, m.dir, m.from).catch((x) => toast(x.message));
         refresh();
@@ -419,7 +421,11 @@ export function onHold(el, fn) {
     if (held && e.cancelable) e.preventDefault();
     if (held) setTimeout(() => (held = false), 400);
   });
-  el.addEventListener('touchcancel', () => (settle(), (from = null)), { passive: true });
+  el.addEventListener('touchcancel', () => {
+    settle();
+    from = null;
+    if (held) setTimeout(() => (held = false), 400);
+  }, { passive: true });
   // The tap a finger makes when it lets go after a long press is not a tap: swallowed.
   el.addEventListener('click', (e) => {
     if (!held) return;
@@ -498,10 +504,10 @@ export function attachButton(app, chat, conv, { getReply, clearReply, refresh, p
       h(
         'div',
         { class: 'card list chat-menu' },
-        fbButton({ class: 'row', type: 'button', 'data-testid': 'chat-attach-photo', onclick: () => (pick('image/*', true), close()) }, icon('image'), h('span', { class: 'main' }, h('div', { class: 't', text: t('Photo') }), h('div', { class: 's', text: t('Made smaller before it goes; where it was taken is removed.') }))),
-        fbButton({ class: 'row', type: 'button', 'data-testid': 'chat-attach-file', onclick: () => (pick('', false), close()) }, icon('file'), h('span', { class: 'main' }, h('div', { class: 't', text: t('File') }), h('div', { class: 's', text: t('Sent as it is (compressed when that helps), with everything the file holds: for a photo, where it was taken.') }))),
-        fbButton({ class: 'row', type: 'button', 'data-testid': 'chat-attach-poll', onclick: () => (close(), pollSheet(chat, conv, refresh)) }, icon('poll'), h('span', { class: 'main', text: t('Poll') })),
-        who ? fbButton({ class: 'row', type: 'button', 'data-testid': 'chat-attach-tip', onclick: async () => {
+        fbRow({ class: 'row', type: 'button', 'data-testid': 'chat-attach-photo', onclick: () => (pick('image/*', true), close()) }, icon('image'), h('span', { class: 'main' }, h('div', { class: 't', text: t('Photo') }), h('div', { class: 's', text: t('Made smaller before it goes; where it was taken is removed.') }))),
+        fbRow({ class: 'row', type: 'button', 'data-testid': 'chat-attach-file', onclick: () => (pick('', false), close()) }, icon('file'), h('span', { class: 'main' }, h('div', { class: 't', text: t('File') }), h('div', { class: 's', text: t('Sent as it is (compressed when that helps), with everything the file holds: for a photo, where it was taken.') }))),
+        fbRow({ class: 'row', type: 'button', 'data-testid': 'chat-attach-poll', onclick: () => (close(), pollSheet(chat, conv, refresh)) }, icon('poll'), h('span', { class: 'main', text: t('Poll') })),
+        who ? fbRow({ class: 'row', type: 'button', 'data-testid': 'chat-attach-tip', onclick: async () => {
           close();
           // The wallet's own Send and approve sheet make the payment; the chat only shows it afterwards. The
           // address is the one their name holds now, read again.
@@ -869,7 +875,8 @@ export function composerKeys(box, { getReply, setReply, lastMessage, onChange })
     const mod = e.ctrlKey || e.metaKey;
     const k = e.key.toLowerCase();
     let act = null;
-    if (e.key === 'Escape' && getReply()) {
+    // (Esc with the "/" list open closes the list only: the reply being written stays)
+    if (e.key === 'Escape' && getReply() && box.dataset.cmdOpen !== '1') {
       e.preventDefault();
       setReply(null);
       return;
@@ -955,11 +962,12 @@ export function commandHints(box, { getReply, group = false, peerName = () => nu
     if (dismissed !== null && v !== dismissed) dismissed = null;
     const shown = dismissed === null && /^\/[a-z]{0,3}$/i.test(v) && CMD.startsWith(v.toLowerCase());
     list.classList.toggle('hidden', !shown);
+    box.dataset.cmdOpen = shown ? '1' : '';
     if (!shown) return;
     put(
       optionsBox,
       ...options().map((o) =>
-        fbButton(
+        fbRow(
           { class: 'row', type: 'button', role: 'option', 'data-testid': 'chat-cmd-hint', onmousedown: (e) => e.preventDefault(), onclick: () => pick(o) },
           icon('send'),
           h('span', { class: 'main' }, h('div', { class: 't mono', text: o.shown }), h('div', { class: 's', text: o.what })),
@@ -1094,6 +1102,15 @@ export function jumpTo(list, m, quoteEl = null) {
 // "/tip @username {amount} {aid}": the asset by its id (a ticker can be anyone's), none for BEAM. @username may be
 // left out in a chat with one person, or when replying (the tip goes to whoever wrote that message).
 const TIP_RE = /^\/tip(?:\s+@([a-z][a-z0-9_]{2,31}))?\s+([0-9]{1,12}(?:[.,][0-9]{1,8})?)(?:\s+#?([0-9]{1,10}))?\s*$/i;
+
+/**
+ * Whether text that parseTip could not read was still meant as a tip: "/tip" alone, a name or a number right
+ * after it, or "/tip word number …". Such text is never posted as a message (the sender would think they tipped).
+ */
+export function looksLikeTip(text) {
+  const v = String(text || '').trim();
+  return /^\/tip(\s*$|\s*@|\s+[-+]?[0-9.,#])/i.test(v) || /^\/tip\s+\S+\s+[-+]?[0-9.,#]\S*(\s+\S+)?$/i.test(v);
+}
 
 /** A tip typed in the composer: {name, amount, aid} (amount as typed, a decimal), or null when it is not one. */
 export function parseTip(text) {

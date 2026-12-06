@@ -14,7 +14,7 @@ import { displayText, BODY_MAX_CHARS, groupTo } from '../lib/chat_proto.js';
 import { tapFeedback } from '../lib/haptics.js';
 import { t, dateLocale } from '../lib/i18n.js';
 import { chatOf, why, at, avatar, poller, dayLabel, TICKS, TICK_WORDS, GROUP_MS } from './messages.js';
-import { richParts, richKey, messageMenu, onHold, replyBar, attachButton, voiceButton, formatText, swipeToReply, composerKeys, commandHints, doubleTapReact, jumpTo, parseTip, startTip } from './chat_rich_ui.js';
+import { richParts, richKey, messageMenu, onHold, replyBar, attachButton, voiceButton, formatText, swipeToReply, composerKeys, commandHints, looksLikeTip, doubleTapReact, jumpTo, parseTip, startTip } from './chat_rich_ui.js';
 
 // A new group's room: every message goes to each member's address, so a large group makes each message slow
 // to send. The contract allows 500; a group can be enlarged later by its admins.
@@ -299,9 +299,9 @@ export function groupThread(app, params = {}) {
     if (!body) return;
     // "/tip @name 2.5": to a member of this group, through the wallet's Send review (approval and password).
     const tip = text == null ? parseTip(body) : null;
-    // "/tip" (with a name, or an amount this cannot read) is a tip not finished: said, never posted as a message.
-    // Other text that starts with "/tip" ("/tip is broken") is an ordinary message.
-    if (!tip && text == null && /^\/tip(\s+@\S*)?(\s+[0-9.,#]+)*\s*$/i.test(body)) return toast(t('To tip, write /tip @username and the amount, for example /tip @alice 1.5. Nothing was sent.'));
+    // A tip this cannot read ("/tip", "/tip @alice", "/tip alice 2", "/tip @alice five") is said, never posted as a
+    // message: the sender would think they tipped. Other text starting with "/tip" ("/tip is broken") is a message.
+    if (!tip && text == null && looksLikeTip(body)) return toast(t('To tip, write /tip @username and the amount, for example /tip @alice 1.5. Nothing was sent.'));
     if (tip) {
       // Who gets it: the @username written, or else whoever wrote the message this replies to.
       const to = tip.name ? view && view.members.find((x) => x.name === tip.name) : replyTo && replyTo.dir === 'in' ? view && view.members.find((x) => x.pk === replyTo.from) : null;

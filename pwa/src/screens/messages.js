@@ -28,7 +28,7 @@ import { tapFeedback } from '../lib/haptics.js';
 import { t, tk, dateLocale } from '../lib/i18n.js';
 import { exportChatsSheet, pickChatsFile } from './chat_backup_ui.js';
 import { groupAvatar, groupName, inviteRow, hiddenInvites, createGroupSheet, findGroupsSheet } from './chat_groups_ui.js';
-import { richParts, richKey, messageMenu, onHold, replyBar, attachButton, voiceButton, formatText, swipeToReply, composerKeys, commandHints, doubleTapReact, jumpTo, parseTip, startTip, forgetMedia } from './chat_rich_ui.js';
+import { richParts, richKey, messageMenu, onHold, replyBar, attachButton, voiceButton, formatText, swipeToReply, composerKeys, commandHints, looksLikeTip, doubleTapReact, jumpTo, parseTip, startTip, forgetMedia } from './chat_rich_ui.js';
 
 const POLL_MS = 5000;
 const QUOTE_DEBOUNCE_MS = 400;
@@ -624,9 +624,9 @@ export function chatThread(app, params = {}) {
     if (!body) return;
     // "/tip 2.5": not a message. The wallet's Send review asks for approval; nothing is paid from here.
     const tip = text == null ? parseTip(body) : null;
-    // "/tip" (with a name, or an amount this cannot read) is a tip not finished: said, never posted as a message.
-    // Other text that starts with "/tip" ("/tip is broken") is an ordinary message.
-    if (!tip && text == null && /^\/tip(\s+@\S*)?(\s+[0-9.,#]+)*\s*$/i.test(body)) return toast(t('To tip, write the amount after /tip, for example /tip 1.5. Nothing was sent.'));
+    // A tip this cannot read ("/tip", "/tip @alice", "/tip alice 2", "/tip @alice five") is said, never posted as a
+    // message: the sender would think they tipped. Other text starting with "/tip" ("/tip is broken") is a message.
+    if (!tip && text == null && looksLikeTip(body)) return toast(t('To tip, write the amount after /tip, for example /tip 1.5. Nothing was sent.'));
     if (tip) {
       // Who gets it, read again now: the address must be the one their name holds at this moment.
       let to;

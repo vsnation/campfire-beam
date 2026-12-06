@@ -31,9 +31,11 @@ export function haptic(kind = 'light', nav = globalThis.navigator) {
  * before). On a computer or a tablet without a motor nothing changes: the button's own press look is the feedback.
  * Returns btn.
  */
-export function tapFeedback(btn, kind = 'select', nav = globalThis.navigator) {
+export function tapFeedback(btn, kind = 'select', nav = globalThis.navigator, { iosTick = true } = {}) {
   if (!btn) return btn;
-  if (!isIos(nav)) {
+  // (iosTick false: a wide row in a scrolling list, a file picker or the clipboard behind it; a tap there must
+  // keep working exactly as Safari's own, so no switch is laid over it: an iPhone gives no tick for it)
+  if (!isIos(nav) || !iosTick) {
     btn.addEventListener('click', () => haptic(kind, nav));
     return btn;
   }

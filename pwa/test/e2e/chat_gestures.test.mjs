@@ -77,49 +77,54 @@ const MSG = (n) => `[data-msg-id$=":${n.toString(16).padStart(32, '0')}"]`;
 const overlays = (page) => page.evaluate(() => document.querySelectorAll('.overlay').length);
 const closeSheets = (page) => page.evaluate(() => document.querySelectorAll('.overlay').forEach((o) => o.dispatchEvent(new Event('campfire:dismiss'))));
 
+async function openThread(ctx, label) {
+  const { page, rec } = await recordedPage(ctx, { label });
+  await page.goto(srv.url);
+  await createWallet(page, { password: `gest-${Math.random().toString(36).slice(2, 10)}` });
+  await waitHome(page, { timeout: 10 * 60000 });
+  await page.evaluate(() => window.__campfire.go('messages'));
+  await waitScreen(page, 'messages');
+  // the get-a-name form shows once Messages has read the contract and opened this wallet's vault
+  await page.waitForSelector(tid('chat-name'), { timeout: 10 * 60000 });
+  await page.waitForFunction(async () => Boolean((await import('./lib/chat_vault.js')).openedChatVault()), null, { timeout: 10 * 60000, polling: 500 });
+  await page.evaluate(async (peer) => {
+    const { openedChatVault } = await import('./lib/chat_vault.js');
+    const id = (n) => n.toString(16).padStart(32, '0');
+    const t0 = Date.now() - 3600000;
+    await openedChatVault().change(async (tx) => {
+      const c = await tx.conv(peer);
+      for (let i = 1; i <= 14; i++) c.msgs.push({ id: id(i), dir: i % 2 ? 'in' : 'out', ts: t0 + i * 60000, body: `Message number ${i}, long enough to hold a finger on it comfortably`, ...(i % 2 ? {} : { state: 'delivered' }) });
+      tx.index.convs[peer] = { name: 'carol', display: '', lastTs: t0 + 14 * 60000, lastText: 'x', lastDir: 'out', unread: 0 };
+    });
+    // Stands in for the chain only: this test wallet has no @name, so a reaction could not be signed or sent.
+    // The rest is the app's own: the gesture, the save in the vault, the redraw.
+    const { chatFor } = await import('./lib/chat.js');
+    const { wallet } = await import('./lib/wallet.js');
+    const svc = chatFor(wallet.session, { vault: async () => openedChatVault() });
+    svc.react = async (conv, m, emoji, { saved } = {}) => {
+      await openedChatVault().change(async (tx) => {
+        const x = (await tx.conv(conv)).msgs.find((y) => y.id === m.id && y.dir === m.dir);
+        x.reacts = { ...(x.reacts || {}) };
+        if (emoji) x.reacts.me = emoji;
+        else delete x.reacts.me;
+      });
+      window.__reacted = [...(window.__reacted || []), emoji];
+      if (saved) saved();
+    };
+  }, PEER);
+  await page.evaluate((pk) => window.__campfire.go('chatThread', { pk, name: 'carol' }), PEER);
+  await waitScreen(page, 'chatThread');
+  await page.waitForFunction(() => document.querySelectorAll('[data-testid="chat-msg"]').length === 14, null, { timeout: 30000 });
+  await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+  await sleep(400);
+  return { page, rec };
+}
+
 for (const engine of ENGINES) {
   test(`gestures in ${engine}: long press, swipe, double tap, menu, Send`, { timeout: 20 * 60000 }, async () => {
     const { browser, ctx } = await PROFILES[engine]();
     try {
-      const { page, rec } = await recordedPage(ctx, { label: `gestures-${engine}` });
-      await page.goto(srv.url);
-      await createWallet(page, { password: `gest-${Math.random().toString(36).slice(2, 10)}` });
-      await waitHome(page, { timeout: 10 * 60000 });
-      await page.evaluate(() => window.__campfire.go('messages'));
-      await waitScreen(page, 'messages');
-      // the get-a-name form shows once Messages has read the contract and opened this wallet's vault
-      await page.waitForSelector(tid('chat-name'), { timeout: 10 * 60000 });
-      await page.waitForFunction(async () => Boolean((await import('./lib/chat_vault.js')).openedChatVault()), null, { timeout: 10 * 60000, polling: 500 });
-      await page.evaluate(async (peer) => {
-        const { openedChatVault } = await import('./lib/chat_vault.js');
-        const id = (n) => n.toString(16).padStart(32, '0');
-        const t0 = Date.now() - 3600000;
-        await openedChatVault().change(async (tx) => {
-          const c = await tx.conv(peer);
-          for (let i = 1; i <= 14; i++) c.msgs.push({ id: id(i), dir: i % 2 ? 'in' : 'out', ts: t0 + i * 60000, body: `Message number ${i}, long enough to hold a finger on it comfortably`, ...(i % 2 ? {} : { state: 'delivered' }) });
-          tx.index.convs[peer] = { name: 'carol', display: '', lastTs: t0 + 14 * 60000, lastText: 'x', lastDir: 'out', unread: 0 };
-        });
-        // Stands in for the chain only: this test wallet has no @name, so a reaction could not be signed or sent.
-        // The rest is the app's own: the gesture, the save in the vault, the redraw.
-        const { chatFor } = await import('./lib/chat.js');
-        const { wallet } = await import('./lib/wallet.js');
-        const svc = chatFor(wallet.session, { vault: async () => openedChatVault() });
-        svc.react = async (conv, m, emoji, { saved } = {}) => {
-          await openedChatVault().change(async (tx) => {
-            const x = (await tx.conv(conv)).msgs.find((y) => y.id === m.id && y.dir === m.dir);
-            x.reacts = { ...(x.reacts || {}) };
-            if (emoji) x.reacts.me = emoji;
-            else delete x.reacts.me;
-          });
-          window.__reacted = [...(window.__reacted || []), emoji];
-          if (saved) saved();
-        };
-      }, PEER);
-      await page.evaluate((pk) => window.__campfire.go('chatThread', { pk, name: 'carol' }), PEER);
-      await waitScreen(page, 'chatThread');
-      await page.waitForFunction(() => document.querySelectorAll('[data-testid="chat-msg"]').length === 14, null, { timeout: 30000 });
-      await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
-      await sleep(400);
+      const { page, rec } = await openThread(ctx, `gestures-${engine}`);
       const ios = engine === 'webkit';
       // Android's Vibration API, counted (an iPhone has none: its ticks come from the native switches)
       await page.evaluate(() => {
@@ -277,3 +282,57 @@ for (const engine of ENGINES) {
     }
   });
 }
+
+// A computer: a mouse and a keyboard. Enter sends a real message (here it reaches the "choose your @name" note,
+// this wallet having none), Enter with the "/" list open writes the command instead, Esc closes the list and keeps
+// the reply being written, a double click reacts, a right click opens one menu.
+test('a computer: keyboard and mouse in a chat', { timeout: 20 * 60000 }, async () => {
+  const browser = await launch();
+  const ctx = await browser.newContext({ viewport: { width: 1280, height: 800 }, locale: 'en-GB' });
+  try {
+    const { page, rec } = await openThread(ctx, 'gestures-desktop');
+    assert.equal(await page.evaluate(() => matchMedia('(pointer: fine)').matches), true);
+    await page.evaluate(() => document.querySelectorAll('[data-testid="chat-compose"], [data-testid="chat-send"]').forEach((x) => (x.disabled = false)));
+    const box = page.locator(tid('chat-compose'));
+    // Enter on a real message sends it (the note proves send() ran)
+    await box.fill('hello there');
+    await box.press('Enter');
+    await page.waitForFunction(() => /@name/.test(document.querySelector('.toast')?.textContent || ''), null, { timeout: 5000 });
+    // a reply, then "/" and Esc: the list closes, the reply stays
+    await page.locator(MSG(13)).click({ button: 'right' });
+    await page.click(tid('chat-reply'));
+    await page.waitForSelector(tid('chat-reply-bar'));
+    await box.fill('/');
+    await page.waitForSelector(`${tid('chat-cmd-hints')}:not(.hidden)`, { timeout: 3000 });
+    await box.press('Escape');
+    assert.equal(await page.locator(`${tid('chat-cmd-hints')}.hidden`).count(), 1, 'Esc closes the list');
+    assert.equal(await page.locator(tid('chat-reply-bar')).count(), 1, 'and keeps the reply');
+    // Enter with the list open writes the command (to whoever wrote the message answered: the short form first?
+    // no: the whole form first) and sends nothing
+    await box.fill('/t');
+    await page.waitForSelector(`${tid('chat-cmd-hints')}:not(.hidden)`, { timeout: 3000 });
+    await box.press('Enter');
+    assert.match(await box.inputValue(), /^\/tip @/);
+    // an unfinished tip is said, not posted
+    await page.evaluate(() => document.querySelectorAll('.toast').forEach((x) => x.remove()));
+    await box.fill('/tip alice 2');
+    await box.press('Enter');
+    await page.waitForFunction(() => /Nothing was sent/.test(document.querySelector('.toast')?.textContent || ''), null, { timeout: 5000 });
+    // Esc again (list closed) cancels the reply, as before
+    await box.fill('');
+    await box.press('Escape');
+    assert.equal(await page.locator(tid('chat-reply-bar')).count(), 0, 'Esc cancels the reply when no list is open');
+    // a double click reacts, once; a right click opens one menu
+    await page.evaluate(() => (window.__reacted = []));
+    await page.locator(`${MSG(11)} .text`).dblclick();
+    await page.waitForFunction((sel) => document.querySelector(`${sel} .react.mine`), MSG(11), { timeout: 3000 });
+    assert.deepEqual(await page.evaluate(() => window.__reacted), ['👍']);
+    await page.locator(MSG(9)).click({ button: 'right' });
+    await page.waitForSelector('.overlay .sheet.msg-menu');
+    assert.equal(await overlays(page), 1);
+    assert.deepEqual(rec.errors, [], 'no page errors');
+    assert.deepEqual(rec.csp, [], 'no CSP violations');
+  } finally {
+    await browser.close();
+  }
+});
