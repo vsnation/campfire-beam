@@ -2708,6 +2708,7 @@
   "You": "Вы",
   "A message that is not here": "Сообщение, которого здесь нет",
   "Sent from your wallet": "Отправлено из вашего кошелька",
+  "{amount}: open the payment": "{amount}: открыть платёж",
   "They say they sent you this. Not checked: look in Activity.": "Отправитель пишет, что отправил это вам. Не проверено: посмотрите в «Активности».",
   "They say they sent this to {name}.": "Отправитель пишет, что отправил это {name}.",
   "someone else": "кому-то другому",

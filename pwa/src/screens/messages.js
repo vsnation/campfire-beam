@@ -575,7 +575,7 @@ export function chatThread(app, params = {}) {
 
   function bubble(m, pos, msgs = []) {
     const time = new Date(m.ts).toLocaleTimeString(dateLocale(), { hour: '2-digit', minute: '2-digit' });
-    const rich = richParts(chat, pk, m, msgs, { nameOf: (k) => (peer && (!k || k === pk) ? at(peer.name) : ''), refresh: () => ((lastKeys = ''), render()) });
+    const rich = richParts(chat, pk, m, msgs, { app, nameOf: (k) => (peer && (!k || k === pk) ? at(peer.name) : ''), refresh: () => ((lastKeys = ''), render()) });
     // An imported message (brought in from a chats file) is never sent again from here.
     const failed = m.dir === 'out' && m.state === 'failed' && !m.imported;
     // Brought in from a chats file: marked, so a file cannot pass its messages off as ones that arrived here.
@@ -799,12 +799,16 @@ export function chatThread(app, params = {}) {
   const redraw = setInterval(() => alive && render(), POLL_MS);
   render().then(scrollDown);
   const unstick = stickToNewest(el);
+  // a tip sent from this chat (review.js) tells it once its card is kept: drawn now, not on the next look
+  const onChanged = (e) => alive && e.detail && e.detail.conv === pk && render();
+  window.addEventListener('campfire:chat-changed', onChanged);
   if (window.matchMedia('(pointer: fine)').matches) focusSoon(box); // i18n-ignore: a CSS media query
   return {
     el,
     destroy() {
       alive = false;
       unstick();
+      window.removeEventListener('campfire:chat-changed', onChanged);
       stop();
       clearInterval(redraw);
     },

@@ -14286,6 +14286,14 @@
       "screens/chat_rich_ui.js"
     ]
   },
+  "{amount}: open the payment": {
+    "where": [
+      "screens/chat_rich_ui.js"
+    ],
+    "placeholders": [
+      "amount"
+    ]
+  },
   "They say they sent you this. Not checked: look in Activity.": {
     "where": [
       "screens/chat_rich_ui.js"

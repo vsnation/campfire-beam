@@ -2429,6 +2429,7 @@
   "You": "自分",
   "A message that is not here": "ここにないメッセージ",
   "Sent from your wallet": "あなたのウォレットから送金",
+  "{amount}: open the payment": "{amount}：支払いを開く",
   "They say they sent you this. Not checked: look in Activity.": "送信者によると、あなたに送ったそうです。未確認：アクティビティで確認してください。",
   "They say they sent this to {name}.": "送信者によると、{name}に送ったそうです。",
   "someone else": "別の人",

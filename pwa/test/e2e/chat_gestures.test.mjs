@@ -359,7 +359,15 @@ test('a tip returns to the chat it began in', { timeout: 25 * 60000 }, async () 
       const svc = chatFor(wallet.session, { vault: async () => openedChatVault() });
       svc.lookupPk = async (pk) => (pk === peer ? { pk: peer, name: 'carol', addr } : null);
       window.__posted = [];
-      svc.post = async (conv, opts) => (window.__posted.push({ conv, tip: opts.tip && { amount: opts.tip.amount, to: opts.tip.to, txId: opts.tip.txId } }), { id: 'x', state: 'sent' });
+      svc.post = async (conv, opts) => {
+        window.__posted.push({ conv, tip: opts.tip && { amount: opts.tip.amount, to: opts.tip.to, txId: opts.tip.txId } });
+        // kept as the real post keeps it: a message of mine carrying the tip
+        await openedChatVault().change(async (tx) => {
+          (await tx.conv(conv)).msgs.push({ id: 'e'.repeat(32), dir: 'out', ts: Date.now(), body: '', state: 'sent', tip: { amount: opts.tip.amount, aid: 0, to: opts.tip.to, txId: opts.tip.txId } });
+        });
+        return { id: 'e'.repeat(32), state: 'sent' };
+      };
+      wallet.txStatus = async (id) => ({ txId: id, status: 1, fee: 100000, receiver: addr, value: 10000, income: false });
       window.__sends = 0;
       wallet.send = async () => (window.__sends++, 'ab'.repeat(16));
     }, { peer: PEER, addr: ADDR });
@@ -388,9 +396,15 @@ test('a tip returns to the chat it began in', { timeout: 25 * 60000 }, async () 
     await sleep(1200);
     const at = await page.evaluate(() => [Math.round(window.innerHeight + window.scrollY), document.documentElement.scrollHeight]);
     assert.ok(at[0] >= at[1] - 4, `the chat is shown at its newest messages (${at})`);
-    await shot(page, 'gestures-tip-back-in-chat');
     // Back from the chat goes to the list of chats, not to Send or the review
     assert.deepEqual(await page.evaluate(() => window.__campfire.backStack()), ['home', 'messages']);
+    // its card is drawn at once (the chat is told), and a tap on it opens the payment: status, and Cancel while waiting
+    await page.waitForSelector(tid('chat-tip'), { timeout: 3000 });
+    await shot(page, 'gestures-tip-back-in-chat');
+    await page.locator(tid('chat-tip')).tap();
+    await waitScreen(page, 'txStatus', 10000);
+    await page.goBack().catch(() => {});
+
     assert.deepEqual(rec.errors, [], 'no page errors');
   } finally {
     await browser.close();

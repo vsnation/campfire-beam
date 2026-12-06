@@ -58,12 +58,17 @@ export default function review(app, p) {
       const tip = app.chatTip;
       app.chatTip = null;
       if (tip && tip.addr === p.address && Number(p.assetId) === tip.aid) {
-        import('./messages.js').then(({ chatOf }) => chatOf(app).post(tip.conv, { tip: { amount: String(p.amount), aid: tip.aid, to: tip.to, txId }, ...(tip.re ? { re: tip.re } : {}) })).catch(() => {});
+        import('./messages.js')
+          .then(({ chatOf }) => chatOf(app).post(tip.conv, { tip: { amount: String(p.amount), aid: tip.aid, to: tip.to, txId }, ...(tip.re ? { re: tip.re } : {}) }))
+          // the chat open now draws the tip's card at once, not on its next look
+          .then(() => window.dispatchEvent(new CustomEvent('campfire:chat-changed', { detail: { conv: tip.conv } })))
+          .catch(() => {});
         // Back to the chat it began in, as a messenger does: the tip's card there follows the payment's status
         // (Activity has it too). A payment the other side must accept says to keep the app open meanwhile.
         if (tip.back && app.has(tip.back.name)) {
           const amountText = `${formatAmount(p.amount)} ${unit}`;
-          app.go(tip.back.name, tip.back.params);
+          // replace: this review never comes back on Back (its payment has gone; a second one must start over)
+          app.go(tip.back.name, tip.back.params, { replace: true });
           toast(mode.receiverMustBeOnline ? t('{amount} is on its way. Keep Beam PWA open until it completes; the chat shows how it goes.', { amount: amountText }) : t('{amount} is on its way; the chat shows how it goes.', { amount: amountText }), 6000);
           return;
         }

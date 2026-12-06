@@ -9,7 +9,7 @@ import { icon } from '../lib/icons.js';
 import { notice, openSheet, toast, hideToast, primary, textButton, copyText } from '../lib/ui.js';
 import { formatAmount } from '../lib/amount.js';
 import { wallet, txStatusText } from '../lib/wallet.js';
-import { displayText, newMsgId } from '../lib/chat_proto.js';
+import { displayText, newMsgId, groupTo } from '../lib/chat_proto.js';
 import { IMAGE_MIMES, AUDIO_MIMES, POLL_OPTIONS_MAX, POLL_OPTION_MAX, POLL_TEXT_MAX, IMAGE_MAX_PIXELS, plainText, cleanEmoji, imageSize } from '../lib/chat_content.js';
 import { fitPhoto, packFile, recordVoice, PHOTO_TARGET, VOICE_MAX_SECONDS } from '../lib/chat_media.js';
 import { deliverExport } from '../lib/export.js';
@@ -203,7 +203,7 @@ function quote(chat, conv, m, msgs, nameOf) {
 }
 
 /** The attachment part of a bubble: photo, voice, file card, poll or BEAM sent. */
-function attachment(chat, conv, m, refresh, nameOf) {
+function attachment(chat, conv, m, refresh, nameOf, app = null) {
   if (m.tip) {
     // The wallet's own name for the asset, and always its id: a token's ticker can be anyone's.
     const aid = m.tip.aid || 0;
@@ -212,7 +212,13 @@ function attachment(chat, conv, m, refresh, nameOf) {
       // Mine: what the payment is doing now, read from the wallet (a payment can still fail or be cancelled).
       const s = h('span', { class: 's', text: t('Sent from your wallet') });
       if (m.tip.txId) wallet.txStatus(m.tip.txId).then((tx) => tx && (s.textContent = txStatusText(tx)), () => {});
-      return h('div', { class: 'tip', 'data-testid': 'chat-tip' }, icon('send'), h('strong', { text: amount }), s);
+      if (!m.tip.txId || !app) return h('div', { class: 'tip', 'data-testid': 'chat-tip' }, icon('send'), h('strong', { text: amount }), s);
+      // a tap opens the payment itself: its status, the 12-hour wait and Cancel while the other side has not accepted
+      const open = async () => {
+        const tx = await wallet.txStatus(m.tip.txId).catch(() => null);
+        app.go('txStatus', { txId: m.tip.txId, amount: BigInt(m.tip.amount), assetId: aid, fee: tx && tx.fee != null ? BigInt(tx.fee) : 0n, address: (tx && tx.receiver) || '' });
+      };
+      return h('button', { class: 'tip tip-open', type: 'button', 'data-testid': 'chat-tip', 'aria-label': t('{amount}: open the payment', { amount }), onclick: open }, icon('send'), h('strong', { text: amount }), s, icon('chevron'));
     }
     // Someone else's word only: a chat message cannot show that money moved. Only Activity can.
     const forMe = m.tipForMe === true;
@@ -317,8 +323,8 @@ function reactionsRow(chat, conv, m, refresh) {
 }
 
 /** Everything a message carries beyond its text, in bubble order: [quote, attachment, reactions]. */
-export function richParts(chat, conv, m, msgs, { nameOf = () => null, refresh = () => {} } = {}) {
-  const media = attachment(chat, conv, m, refresh, nameOf);
+export function richParts(chat, conv, m, msgs, { nameOf = () => null, refresh = () => {}, app = null } = {}) {
+  const media = attachment(chat, conv, m, refresh, nameOf, app);
   const progress = progressOf(conv, m);
   return { quote: m.re ? quote(chat, conv, m, msgs, nameOf) : null, media: progress ? h('div', { class: 'sending-media' }, media, progress) : media, reacts: reactionsRow(chat, conv, m, refresh) };
 }
@@ -1157,10 +1163,15 @@ export function parseTip(text) {
  * Nothing is paid here; the chat shows "BEAM sent" only after the payment was approved and started (review.js).
  */
 export function startTip(app, conv, person, amount, aid = 0, re = null) {
+  // Only from the chat it belongs to, still open: a person who left it while the name was looked up is not
+  // taken to Send, nor brought back to another chat afterwards.
+  const p0 = app.params || {};
+  const here = (app.currentName === 'chatThread' && p0.pk === conv) || (app.currentName === 'groupThread' && p0.gid != null && groupTo(p0.gid) === conv);
+  if (!here) return;
   const addr = String(person.addr).replace(/^0+(?=.)/, '');
   app.sendDraft = { address: addr, amount, assetId: aid, note: '' };
   // back: the chat this began in (a person's or a group's), where the wallet returns once the payment has gone
-  const back = app.currentName ? { name: app.currentName, params: { ...(app.params || {}) } } : null;
-  app.chatTip = { conv, addr, aid, to: person.pk, ...(re ? { re } : {}), ...(back ? { back } : {}) };
+  const back = { name: app.currentName, params: { ...p0 } };
+  app.chatTip = { conv, addr, aid, to: person.pk, ...(re ? { re } : {}), back };
   app.go('send');
 }

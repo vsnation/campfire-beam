@@ -255,7 +255,7 @@ export function groupThread(app, params = {}) {
 
   function bubble(m, pos, msgs = []) {
     const time = new Date(m.ts).toLocaleTimeString(dateLocale(), { hour: '2-digit', minute: '2-digit' });
-    const rich = richParts(chat, key, m, msgs, { nameOf: (pk) => (nameOf(pk) ? at(nameOf(pk)) : ''), refresh: () => ((lastKeys = ''), render()) });
+    const rich = richParts(chat, key, m, msgs, { app, nameOf: (pk) => (nameOf(pk) ? at(nameOf(pk)) : ''), refresh: () => ((lastKeys = ''), render()) });
     const failed = m.dir === 'out' && m.state === 'failed' && !m.imported;
     const fromFile = m.imported ? h('span', { class: 'from-file', title: t('Brought in from a file'), 'aria-label': t('Brought in from a file'), 'data-testid': 'chat-imported' }, icon('file')) : null;
     // In a group there are no delivery ticks (a note from every member would tell everyone when each reads).
@@ -426,12 +426,16 @@ export function groupThread(app, params = {}) {
   const reload = setInterval(() => alive && load(), 30000);
   render().then(() => window.scrollTo(0, document.documentElement.scrollHeight));
   const unstick = stickToNewest(el);
+  // a tip sent from this chat (review.js) tells it once its card is kept: drawn now, not on the next look
+  const onChanged = (e) => alive && e.detail && e.detail.conv === key && render();
+  window.addEventListener('campfire:chat-changed', onChanged);
   load(true);
   return {
     el,
     destroy() {
       alive = false;
       unstick();
+      window.removeEventListener('campfire:chat-changed', onChanged);
       stop();
       clearInterval(reload);
     },

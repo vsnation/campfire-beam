@@ -2522,6 +2522,7 @@
   "You": "Du",
   "A message that is not here": "Eine Nachricht, die nicht hier ist",
   "Sent from your wallet": "Aus deiner Wallet gesendet",
+  "{amount}: open the payment": "{amount}: Zahlung öffnen",
   "They say they sent you this. Not checked: look in Activity.": "Laut Absender an dich geschickt. Nicht geprüft: schau unter Aktivität nach.",
   "They say they sent this to {name}.": "Laut Absender an {name} geschickt.",
   "someone else": "jemand anderen",

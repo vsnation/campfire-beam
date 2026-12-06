@@ -2429,6 +2429,7 @@
   "You": "나",
   "A message that is not here": "여기에 없는 메시지",
   "Sent from your wallet": "내 지갑에서 보냄",
+  "{amount}: open the payment": "{amount}: 결제 열기",
   "They say they sent you this. Not checked: look in Activity.": "보낸 사람 말로는 나에게 보냈습니다. 확인되지 않음: 활동에서 확인하세요.",
   "They say they sent this to {name}.": "보낸 사람 말로는 {name}님에게 보냈습니다.",
   "someone else": "다른 사람",
