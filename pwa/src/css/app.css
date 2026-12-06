@@ -1406,6 +1406,7 @@ details.more.card { padding: 12px 16px; }
 .bubble .poll .opt.on { border-color: currentColor; font-weight: 700; }
 .bubble .tip { display: flex; align-items: center; gap: 8px; padding: 8px 10px; flex-wrap: wrap; }
 .bubble .tip strong { font-size: 17px; }
+.bubble .tip > svg { width: 20px; height: 20px; flex: none; }
 .bubble .tip .s { width: 100%; font-size: 12px; opacity: 0.75; }
 /* Someone's word that they paid: no bold green, a dashed edge, and the words say it is not checked. */
 .bubble .tip.claim { border: 1px dashed currentColor; border-radius: 10px; margin: 4px; }

@@ -371,7 +371,7 @@ export default function messages(app) {
     const unread = Math.min(c.unread || 0, 99);
     const row = h(
       'button',
-      { class: `row chat-row${unread ? ' unread' : ''}${c.group ? ' group' : ''}`, 'data-testid': 'chat-row', 'data-name': c.name || '', 'data-group': c.group ? '1' : '', onclick: () => (c.group ? app.go('groupThread', { gid: c.gid, name: c.name }) : app.go('chatThread', { pk: c.pk })) },
+      { class: `row chat-row${unread ? ' unread' : ''}${c.group ? ' group' : ''}`, 'data-testid': 'chat-row', 'data-name': c.name || '', 'data-group': c.group ? '1' : '', onclick: () => (c.group ? app.go('groupThread', { gid: c.gid, name: c.name }) : app.go('chatThread', { pk: c.pk, ...(c.name ? { name: c.name } : {}) })) },
       c.group ? groupAvatar(c.name) : avatar(c.name),
       h(
         'span',
@@ -680,11 +680,10 @@ export function chatThread(app, params = {}) {
       if (p) {
         peer = p;
         drawHead();
-        if (drawn.has('hello')) {
-          drawn.delete('hello');
-          lastKeys = '';
-          render();
-        }
+        // drawn again with their name (the hello card, and quotes of their messages)
+        drawn.clear();
+        lastKeys = '';
+        render();
       } else {
         // The key no longer holds a name: the history stays, nothing more can be sent.
         put(gone, notice('warn', t('This person no longer has a name, so messages cannot reach them.')));
