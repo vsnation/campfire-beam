@@ -32,7 +32,8 @@ const roleWord = (role) => (role === GROUP_ROLE.creator ? t('Creator') : role ==
 /** Runs a group change; the approve sheet comes from the wallet. Returns true when it was sent. */
 async function change(chat, kind, fields, labels) {
   try {
-    await chat.groupCall(kind, fields, labels);
+    // the approve sheet shows the group's name as the list does (never starting with an @)
+    await chat.groupCall(kind, fields, labels && labels.group != null ? { ...labels, group: groupName(labels.group) } : labels);
     toast(t('Sent. It takes effect in about a minute.'));
     return true;
   } catch (e) {
@@ -125,7 +126,7 @@ export function findGroupsSheet(app) {
 
 /** A group's name as shown: never starting with "@", so no group reads as a person (the contract allows it). */
 export function groupName(name) {
-  return displayText(String(name || '')).replace(/^[\s@]+/, '') || '…';
+  return displayText(String(name || '')).replace(/^[\s@\uff20\ufe6b]+/, '') || '…';
 }
 
 /** An invite in the Messages list: who asked, and Join or Decline. */
@@ -216,7 +217,7 @@ export function groupThread(app, params = {}) {
     if (!alive) return;
     const nearBottom = window.innerHeight + window.scrollY >= document.documentElement.scrollHeight - 120;
     const nodes = [];
-    if (!msgs.length) nodes.push(['hello', () => h('div', { class: 'chat-hello' }, groupAvatar(view ? view.group.name : params.name, 'big'), h('strong', { text: displayText(view ? view.group.name : params.name || '') }), h('p', { class: 'small', text: t('Messages here go to every member, signed by you. Only members can read them.') }))]);
+    if (!msgs.length) nodes.push(['hello', () => h('div', { class: 'chat-hello' }, groupAvatar(view ? view.group.name : params.name, 'big'), h('strong', { text: groupName(view ? view.group.name : params.name) }), h('p', { class: 'small', text: t('Messages here go to every member, signed by you. Only members can read them.') }))]);
     let day = '';
     msgs.forEach((m, i) => {
       const d = dayLabel(m.ts);

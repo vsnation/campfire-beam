@@ -283,7 +283,10 @@ export function imageSize(b) {
       }
       const len = u16(i + 2);
       if (m >= 0xc0 && m <= 0xcf && m !== 0xc4 && m !== 0xc8 && m !== 0xcc) return { w: u16(i + 7), h: u16(i + 5) };
-      if (len < 2) return null;
+      // Only the segments a JPEG has before its frame (tables, app data, comments) are stepped over; anything
+      // else (a stray 00, the scan before a frame) means this reader does not follow it: not drawn, only saved.
+      const known = m === 0xc4 || m === 0xcc || (m >= 0xdb && m <= 0xdf) || (m >= 0xe0 && m <= 0xef) || m === 0xfe;
+      if (!known || len < 2) return null;
       i += 2 + len;
     }
   }

@@ -332,7 +332,8 @@ export class ChatVault {
       for (const [pk, old] of before) {
         // (a file given up to make room, marked dropped, goes too)
         const kept = new Set(((touched.get(pk) || { msgs: [] }).msgs || []).filter((m) => m.file && !m.dropped).map((m) => fileOwner(pk, m) + '|' + m.file.f));
-        for (const m of old.msgs || []) if (m.file && !kept.has(fileOwner(pk, m) + '|' + m.file.f)) gone.push([pk, fileOwner(pk, m), m.file.f]);
+        // (one already given up before has no pieces left to delete)
+        for (const m of old.msgs || []) if (m.file && !m.dropped && !kept.has(fileOwner(pk, m) + '|' + m.file.f)) gone.push([pk, fileOwner(pk, m), m.file.f]);
       }
       for (const pk of dropped) {
         const id = await this.#convId(pk);

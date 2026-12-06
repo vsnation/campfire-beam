@@ -447,19 +447,21 @@ export function stopRecording() {
 export function voiceButton(chat, conv, { getReply, clearReply, refresh, slot }) {
   const btn = h('button', { class: 'chat-send chat-mic', type: 'button', 'aria-label': t('Voice message'), 'data-testid': 'chat-mic' }, icon('mic'));
   btn.onclick = async () => {
-    if (recording) return;
-    // Taken before the microphone is asked for: a second tap meanwhile starts nothing.
+    // Taken before the microphone is asked for: a second tap meanwhile starts nothing (unless the browser's
+    // question has gone unanswered for a while: then a tap asks again).
+    if (recording && !(recording.asking && Date.now() - recording.asking > 15000)) return;
     let cancelled = false;
-    recording = { cancel: () => (cancelled = true) };
+    recording = { asking: Date.now(), cancel: () => (cancelled = true) };
+    const mine = recording;
     let rec;
     try {
       rec = await recordVoice();
     } catch {
-      recording = null;
+      if (recording === mine) recording = null;
       return toast(t('The microphone could not be used. Allow it for this site in the browser settings.'));
     }
-    if (cancelled || !slot.isConnected) {
-      recording = null;
+    if (cancelled || !slot.isConnected || recording !== mine) {
+      if (recording === mine) recording = null;
       return rec.cancel();
     }
     const t0 = Date.now();
