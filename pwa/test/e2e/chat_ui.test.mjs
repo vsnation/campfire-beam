@@ -201,15 +201,19 @@ test('a conversation: formatting, quotes, reactions, a poll; swipe to reply; the
   await page.evaluate(() => document.querySelectorAll('.toast').forEach((x) => x.remove()));
   await page.fill(tid('chat-compose'), '/');
   await page.waitForSelector(`${tid('chat-cmd-hints')}:not(.hidden)`, { timeout: 5000 });
-  const hintBox = await page.locator(tid('chat-cmd-hint')).boundingBox();
+  const hintBox = await page.locator(tid('chat-cmd-hint')).first().boundingBox();
   assert.ok(hintBox.x >= 0 && hintBox.x + hintBox.width <= 390, 'the command fits on the screen');
-  assert.ok((await page.locator(`${tid('chat-cmd-hint')} svg`).boundingBox()).width <= 24, 'its icon is icon-sized');
-  assert.match(await page.textContent(tid('chat-cmd-hint')), /\/tip amount/);
+  assert.ok((await page.locator(`${tid('chat-cmd-hint')} svg`).first().boundingBox()).width <= 24, 'its icon is icon-sized');
+  // the whole form first (/tip @username amount [asset id]), then the short one this chat allows
+  assert.equal(await page.locator(tid('chat-cmd-hint')).count(), 2);
+  assert.match(await page.locator(tid('chat-cmd-hint')).first().textContent(), /\/tip @username amount \[asset id\]/);
+  assert.match(await page.locator(tid('chat-cmd-hint')).nth(1).textContent(), /\/tip amount \[asset id\]/);
+  assert.match(await page.textContent(tid('chat-cmd-hints')), /\/tip @alice 0\.01 36/);
   await shot(page, 'chatui-04c-commands');
   await page.fill(tid('chat-compose'), '/x');
   assert.ok(await page.locator(`${tid('chat-cmd-hints')}.hidden`).count(), 'not for other text');
   await page.fill(tid('chat-compose'), '/t');
-  await page.click(tid('chat-cmd-hint'));
+  await page.locator(tid('chat-cmd-hint')).nth(1).click();
   assert.equal(await page.inputValue(tid('chat-compose')), '/tip ');
   assert.ok(await page.locator(`${tid('chat-cmd-hints')}.hidden`).count(), 'gone once chosen');
   await page.fill(tid('chat-compose'), '');

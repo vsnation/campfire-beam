@@ -1,0 +1,260 @@
+// The chat under a finger, in Chromium (an Android phone) and WebKit (an iPhone): long press, swipe to reply,
+// double tap, the menu, reactions, Send. Each gesture is checked the way it feels: one menu (never two), nothing
+// selected by a press, the bubble following the finger and easing back, the reaction popping in at once.
+//   node --test test/e2e/chat_gestures.test.mjs            (both)
+//   ENGINES=webkit node --test test/e2e/chat_gestures.test.mjs
+// No money and no network peers: messages are put in this wallet's own vault; only the chat's sending of a
+// reaction (which needs an @name on the chain) is stood in for, after the gesture, the save and the redraw.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { webkit, devices } from 'playwright-core';
+import { startServer, launch, recordedPage, waitScreen, shot, sleep, PWA } from './harness.mjs';
+import { createWallet, waitHome } from './flows.mjs';
+
+const PORT = 8824;
+const tid = (id) => `[data-testid="${id}"]`;
+const PEER = `${'c3'.repeat(32)}01`;
+const ENGINES = (process.env.ENGINES || 'chromium,webkit').split(',');
+let tmp;
+let srv;
+
+test.before(async () => {
+  tmp = mkdtempSync(join(tmpdir(), 'campfire-gestures-'));
+  execFileSync(process.execPath, [join(PWA, 'tools', 'build.mjs'), '--out', join(tmp, 'dist'), '--quiet'], { cwd: PWA });
+  srv = await startServer({ root: join(tmp, 'dist'), port: PORT });
+});
+test.after(async () => {
+  if (srv) srv.stop();
+  if (tmp) rmSync(tmp, { recursive: true, force: true });
+});
+
+const PROFILES = {
+  chromium: async () => {
+    const browser = await launch();
+    const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, locale: 'en-GB', hasTouch: true, isMobile: true, userAgent: 'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36' });
+    return { browser, ctx };
+  },
+  webkit: async () => {
+    const browser = await webkit.launch();
+    const ctx = await browser.newContext({ ...devices['iPhone 15'], locale: 'en-GB' });
+    return { browser, ctx };
+  },
+};
+
+// Touches made in the page, as a finger makes them: steps of [type, x, y, waitAfterMs].
+async function finger(page, sel, steps) {
+  await page.evaluate(
+    async ({ sel, steps }) => {
+      const el = document.querySelector(sel);
+      const r = el.getBoundingClientRect();
+      const ox = r.left + Math.min(40, r.width / 2);
+      const oy = r.top + r.height / 2;
+      // Chromium makes touches with the Touch constructor; WebKit only with its older document.createTouch
+      let modern = true;
+      try {
+        new Touch({ identifier: 7, target: el, clientX: 0, clientY: 0 });
+      } catch {
+        modern = false;
+      }
+      const touch = (x, y) => (modern ? new Touch({ identifier: 7, target: el, clientX: ox + x, clientY: oy + y, pageX: ox + x, pageY: oy + y + window.scrollY }) : document.createTouch(window, el, 7, ox + x + window.scrollX, oy + y + window.scrollY, ox + x, oy + y));
+      const list = (...ts) => (modern ? ts : document.createTouchList(...ts));
+      for (const [type, x, y, wait] of steps) {
+        const t = touch(x, y);
+        const on = type === 'touchend' ? list() : list(t);
+        el.dispatchEvent(new TouchEvent(type, { bubbles: true, cancelable: true, touches: on, targetTouches: on, changedTouches: list(t) }));
+        if (wait) await new Promise((r) => setTimeout(r, wait));
+      }
+    },
+    { sel, steps },
+  );
+}
+
+const MSG = (n) => `[data-msg-id$=":${n.toString(16).padStart(32, '0')}"]`;
+const overlays = (page) => page.evaluate(() => document.querySelectorAll('.overlay').length);
+const closeSheets = (page) => page.evaluate(() => document.querySelectorAll('.overlay').forEach((o) => o.dispatchEvent(new Event('campfire:dismiss'))));
+
+for (const engine of ENGINES) {
+  test(`gestures in ${engine}: long press, swipe, double tap, menu, Send`, { timeout: 20 * 60000 }, async () => {
+    const { browser, ctx } = await PROFILES[engine]();
+    try {
+      const { page, rec } = await recordedPage(ctx, { label: `gestures-${engine}` });
+      await page.goto(srv.url);
+      await createWallet(page, { password: `gest-${Math.random().toString(36).slice(2, 10)}` });
+      await waitHome(page, { timeout: 10 * 60000 });
+      await page.evaluate(() => window.__campfire.go('messages'));
+      await waitScreen(page, 'messages');
+      // the get-a-name form shows once Messages has read the contract and opened this wallet's vault
+      await page.waitForSelector(tid('chat-name'), { timeout: 10 * 60000 });
+      await page.waitForFunction(async () => Boolean((await import('./lib/chat_vault.js')).openedChatVault()), null, { timeout: 10 * 60000, polling: 500 });
+      await page.evaluate(async (peer) => {
+        const { openedChatVault } = await import('./lib/chat_vault.js');
+        const id = (n) => n.toString(16).padStart(32, '0');
+        const t0 = Date.now() - 3600000;
+        await openedChatVault().change(async (tx) => {
+          const c = await tx.conv(peer);
+          for (let i = 1; i <= 14; i++) c.msgs.push({ id: id(i), dir: i % 2 ? 'in' : 'out', ts: t0 + i * 60000, body: `Message number ${i}, long enough to hold a finger on it comfortably`, ...(i % 2 ? {} : { state: 'delivered' }) });
+          tx.index.convs[peer] = { name: 'carol', display: '', lastTs: t0 + 14 * 60000, lastText: 'x', lastDir: 'out', unread: 0 };
+        });
+        // Stands in for the chain only: this test wallet has no @name, so a reaction could not be signed or sent.
+        // The rest is the app's own: the gesture, the save in the vault, the redraw.
+        const { chatFor } = await import('./lib/chat.js');
+        const { wallet } = await import('./lib/wallet.js');
+        const svc = chatFor(wallet.session, { vault: async () => openedChatVault() });
+        svc.react = async (conv, m, emoji, { saved } = {}) => {
+          await openedChatVault().change(async (tx) => {
+            const x = (await tx.conv(conv)).msgs.find((y) => y.id === m.id && y.dir === m.dir);
+            x.reacts = { ...(x.reacts || {}) };
+            if (emoji) x.reacts.me = emoji;
+            else delete x.reacts.me;
+          });
+          window.__reacted = [...(window.__reacted || []), emoji];
+          if (saved) saved();
+        };
+      }, PEER);
+      await page.evaluate((pk) => window.__campfire.go('chatThread', { pk, name: 'carol' }), PEER);
+      await waitScreen(page, 'chatThread');
+      await page.waitForFunction(() => document.querySelectorAll('[data-testid="chat-msg"]').length === 14, null, { timeout: 30000 });
+      await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+      await sleep(400);
+      const ios = engine === 'webkit';
+
+      // Touch screens: a press selects nothing in a bubble, shows no system callout, flashes no grey.
+      const css = await page.evaluate((sel) => {
+        const s = getComputedStyle(document.querySelector(sel));
+        return { hoverNone: matchMedia('(hover: none)').matches, select: s.userSelect || s.webkitUserSelect, callout: s.webkitTouchCallout || '' };
+      }, MSG(9));
+      if (css.hoverNone) assert.equal(css.select, 'none', `${engine}: bubbles are not selectable by a press`);
+
+      // 1. A long press with a finger's natural tremble (3 px) opens one menu, slid up, with nothing selected.
+      await finger(page, MSG(9), [['touchstart', 0, 0, 200], ['touchmove', 2, 1, 0], ['touchmove', 3, -2, 0]]);
+      assert.ok(await page.locator(`${MSG(9)}.pressing`).count(), `${engine}: the bubble gives under the finger`);
+      await sleep(400);
+      await finger(page, MSG(9), [['touchend', 3, -2, 0]]);
+      await page.waitForSelector('.overlay .sheet.msg-menu', { timeout: 3000 });
+      assert.equal(await overlays(page), 1, `${engine}: one menu`);
+      assert.equal(await page.evaluate(() => String(window.getSelection())), '', `${engine}: nothing selected`);
+      assert.equal(await page.evaluate(() => getComputedStyle(document.querySelector('.overlay > .sheet')).animationName), 'sheet-in', `${engine}: the menu slides up`);
+      assert.equal(await page.locator(`${MSG(9)}.pressing`).count(), 0, 'the bubble is back to its size');
+      await sleep(350);
+      await shot(page, `gestures-${engine}-01-menu`);
+      // reactions in the menu: on an iPhone each lies over a native switch (a tap ticks); elsewhere none
+      assert.equal(await page.locator(`${tid('chat-react-pick')} .tick-switch`).count() > 0, ios, `${engine}: iPhone switches only on an iPhone`);
+      // choosing one from the menu: through the switch on an iPhone, the tap still reacts
+      await page.locator(tid('chat-react-pick')).nth(1).tap();
+      await page.waitForFunction((sel) => document.querySelector(`${sel} .react.mine`), MSG(9), { timeout: 5000 });
+      assert.match(await page.textContent(`${MSG(9)} .react.mine`), /❤️/);
+      assert.equal(await overlays(page), 0, 'the menu closed');
+
+      // 2. The browser's own long-press menu event (Android) on top of the timer: still one menu.
+      await finger(page, MSG(7), [['touchstart', 0, 0, 600]]);
+      await page.evaluate((sel) => document.querySelector(sel).dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true })), MSG(7));
+      await finger(page, MSG(7), [['touchend', 0, 0, 0]]);
+      await sleep(300);
+      assert.equal(await overlays(page), 1, `${engine}: a long press and the system's menu event make one menu`);
+      await closeSheets(page);
+      await sleep(200);
+
+      // 3. A press that moves (a scroll) is not a long press.
+      await finger(page, MSG(7), [['touchstart', 0, 0, 150], ['touchmove', 0, 20, 600], ['touchend', 0, 20, 0]]);
+      await sleep(200);
+      assert.equal(await overlays(page), 0, `${engine}: a scroll opens no menu`);
+
+      // 4. Swipe left: the bubble follows the finger, the arrow arms past the reply point, a rubber band beyond,
+      // and letting go replies and eases back.
+      const moves = [];
+      for (let d = 8; d <= 200; d += 8) moves.push(['touchmove', -d, 0, 8]);
+      await finger(page, MSG(11), [['touchstart', 0, 0, 0], ...moves.slice(0, 9)]);
+      await sleep(50);
+      const mid = await page.evaluate((sel) => ({ swiping: document.querySelector(sel).classList.contains('swiping'), armed: Boolean(document.querySelector(`${sel} .swipe-reply.armed`)), x: new DOMMatrix(getComputedStyle(document.querySelector(sel)).transform).m41 }), MSG(11));
+      assert.ok(mid.swiping && mid.armed, `${engine}: armed at 72 px (${JSON.stringify(mid)})`);
+      assert.ok(mid.x <= -56 && mid.x >= -72, `${engine}: follows the finger (${mid.x})`);
+      await shot(page, `gestures-${engine}-02-swipe-armed`);
+      await finger(page, MSG(11), moves.slice(9));
+      await sleep(50);
+      const far = await page.evaluate((sel) => new DOMMatrix(getComputedStyle(document.querySelector(sel)).transform).m41, MSG(11));
+      assert.ok(far >= -96 && far < -56, `${engine}: a rubber band past the reply point (${far} at 200 px)`);
+      await finger(page, MSG(11), [['touchend', -200, 0, 0]]);
+      await page.waitForSelector(tid('chat-reply-bar'), { timeout: 3000 });
+      assert.match(await page.textContent(tid('chat-reply-bar')), /Message number 11/);
+      await sleep(400);
+      assert.equal(await page.evaluate((sel) => getComputedStyle(document.querySelector(sel)).transform, MSG(11)), 'none', `${engine}: eased back into place`);
+      // a swipe that stops short of the reply point does not reply
+      await page.click(`${tid('chat-reply-bar')} button`);
+      await finger(page, MSG(11), [['touchstart', 0, 0, 0], ['touchmove', -10, 0, 8], ['touchmove', -30, 0, 8], ['touchmove', -40, 0, 8], ['touchend', -40, 0, 0]]);
+      await sleep(200);
+      assert.equal(await page.locator(tid('chat-reply-bar')).count(), 0, `${engine}: a short swipe does not reply`);
+      // a vertical drag is a scroll, never a swipe
+      await finger(page, MSG(11), [['touchstart', 0, 0, 0], ['touchmove', -6, 20, 8], ['touchmove', -30, 60, 8], ['touchmove', -80, 90, 8], ['touchend', -80, 90, 0]]);
+      await sleep(200);
+      assert.equal(await page.locator(tid('chat-reply-bar')).count(), 0, `${engine}: a scroll does not reply`);
+
+      // 5. Double tap: the favourite (👍) bursts out where the finger was and pops in under the bubble; again takes it back.
+      await page.evaluate(() => (window.__reacted = []));
+      const b13 = await page.locator(`${MSG(13)} .text`).boundingBox();
+      const [x, y] = [b13.x + 30, b13.y + b13.height / 2];
+      await page.touchscreen.tap(x, y);
+      await sleep(90);
+      await page.touchscreen.tap(x, y);
+      await page.waitForSelector('.react-burst', { timeout: 3000 });
+      await page.waitForFunction((sel) => document.querySelector(`${sel} .react.mine.pop`), MSG(13), { timeout: 3000 });
+      await sleep(120);
+      await shot(page, `gestures-${engine}-03-double-tap`);
+      assert.deepEqual(await page.evaluate(() => window.__reacted), ['👍'], `${engine}: one reaction for one double tap`);
+      await sleep(900);
+      assert.equal(await page.locator('.react-burst').count(), 0, 'the burst is gone after its moment');
+      await page.touchscreen.tap(x, y);
+      await sleep(90);
+      await page.touchscreen.tap(x, y);
+      await page.waitForFunction((sel) => !document.querySelector(`${sel} .react.mine`), MSG(13), { timeout: 3000 });
+      assert.deepEqual(await page.evaluate(() => window.__reacted), ['👍', ''], `${engine}: double tap again takes it back`);
+      // two slow taps are two taps, not a double tap
+      await page.touchscreen.tap(x, y);
+      await sleep(500);
+      await page.touchscreen.tap(x, y);
+      await sleep(300);
+      assert.equal(await page.evaluate(() => window.__reacted.length), 2, `${engine}: slow taps do not react`);
+
+      // 6. A reaction chip: a tap takes mine back (through the iPhone switch too).
+      await page.locator(`${MSG(9)} .react.mine`).tap();
+      await page.waitForFunction((sel) => !document.querySelector(`${sel} .react.mine`), MSG(9), { timeout: 3000 });
+
+      // 7. Send keeps the keyboard's box focused (no keyboard drop and come back), and on an iPhone ticks.
+      // (the box and Send are off for a wallet with no @name yet: switched on for this check)
+      await page.evaluate(() => document.querySelectorAll('[data-testid="chat-compose"], [data-testid="chat-send"]').forEach((x) => (x.disabled = false)));
+      await page.locator(tid('chat-compose')).tap();
+      await page.fill(tid('chat-compose'), 'hello');
+      assert.equal(await page.locator(`${tid('chat-send')} .tick-switch`).count(), ios ? 1 : 0, `${engine}: Send ticks on an iPhone only`);
+      await page.locator(tid('chat-send')).tap();
+      await sleep(300);
+      assert.equal(await page.evaluate(() => document.activeElement && document.activeElement.dataset.testid), 'chat-compose', `${engine}: the box keeps its focus after Send`);
+
+      // 8. "/" lists /tip; a tap writes it.
+      await page.fill(tid('chat-compose'), '/');
+      await page.waitForSelector(`${tid('chat-cmd-hints')}:not(.hidden)`, { timeout: 3000 });
+      assert.match(await page.locator(tid('chat-cmd-hint')).first().textContent(), /\/tip @username amount \[asset id\]/);
+      await page.locator(tid('chat-cmd-hint')).nth(1).tap();
+      assert.equal(await page.inputValue(tid('chat-compose')), '/tip ');
+      // Enter with the list open writes the first command, the whole form with this chat's person filled in; it
+      // never sends "/" as a message
+      await page.fill(tid('chat-compose'), '/');
+      await page.waitForSelector(`${tid('chat-cmd-hints')}:not(.hidden)`, { timeout: 3000 });
+      await page.evaluate(() => document.querySelectorAll('.toast').forEach((x) => x.remove()));
+      await shot(page, `gestures-${engine}-04-commands`);
+      await page.locator(tid('chat-compose')).press('Enter');
+      assert.equal(await page.inputValue(tid('chat-compose')), '/tip @carol ');
+      assert.equal(await page.locator('[data-testid="chat-msg"]', { hasText: /^\/$/ }).count(), 0, 'no "/" message');
+
+      assert.deepEqual(rec.errors, [], `${engine}: no page errors`);
+      // (WebKit reports one refused "<style>body {}</style>" per page.screenshot(): Playwright's own caret-hiding
+      // style, not the app's; seen on a blank page too)
+      const csp = rec.csp.filter((m) => !(ios && /^Refused to apply a stylesheet/.test(m)));
+      assert.deepEqual(csp, [], `${engine}: no CSP violations`);
+    } finally {
+      await browser.close();
+    }
+  });
+}

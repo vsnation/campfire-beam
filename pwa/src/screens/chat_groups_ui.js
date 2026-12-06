@@ -11,6 +11,7 @@ import { icon } from '../lib/icons.js';
 import { screen, primary, secondary, textButton, notice, openSheet, toast, focusSoon } from '../lib/ui.js';
 import { cleanName, nameProblem, groupNameProblem, GROUP_ROLE, GROUP_NAME_MAX } from '../lib/chat.js';
 import { displayText, BODY_MAX_CHARS, groupTo } from '../lib/chat_proto.js';
+import { haptic, tickOnTap } from '../lib/haptics.js';
 import { t, dateLocale } from '../lib/i18n.js';
 import { chatOf, why, at, avatar, poller, dayLabel, TICKS, TICK_WORDS, GROUP_MS } from './messages.js';
 import { richParts, richKey, messageMenu, onHold, replyBar, attachButton, voiceButton, formatText, swipeToReply, composerKeys, commandHints, doubleTapReact, jumpTo, parseTip, startTip } from './chat_rich_ui.js';
@@ -185,7 +186,9 @@ export function groupThread(app, params = {}) {
   let me = null;
   const list = h('div', { class: 'chat-thread', 'data-testid': 'chat-thread', role: 'log', 'aria-live': 'polite' });
   const box = h('textarea', { class: 'input chat-input', rows: '1', maxlength: String(BODY_MAX_CHARS), placeholder: t('Message'), 'aria-label': t('Message'), 'data-testid': 'chat-compose' });
-  const sendBtn = h('button', { class: 'chat-send', type: 'button', 'aria-label': t('Send'), 'data-testid': 'chat-send', disabled: true }, icon('plane'));
+  const sendBtn = tickOnTap(h('button', { class: 'chat-send', type: 'button', 'aria-label': t('Send'), 'data-testid': 'chat-send', disabled: true }, icon('plane')));
+  // A tap on Send leaves the keyboard up (the box keeps its focus), as messengers do: no drop and come back.
+  sendBtn.addEventListener('mousedown', (e) => e.preventDefault());
   const out = h('div', { class: 'hidden' });
 
   const headAvatar = h('span', {});
@@ -296,6 +299,8 @@ export function groupThread(app, params = {}) {
     if (!body) return;
     // "/tip @name 2.5": to a member of this group, through the wallet's Send review (approval and password).
     const tip = text == null ? parseTip(body) : null;
+    // "/tip" with no amount (or one this cannot read) is a tip not finished: said, never posted as a message.
+    if (!tip && text == null && /^\/tip(\s|$)/i.test(body)) return toast(t('To tip, write /tip @username and the amount, for example /tip @alice 1.5. Nothing was sent.'));
     if (tip) {
       // Who gets it: the @username written, or else whoever wrote the message this replies to.
       const to = tip.name ? view && view.members.find((x) => x.name === tip.name) : replyTo && replyTo.dir === 'in' ? view && view.members.find((x) => x.pk === replyTo.from) : null;
@@ -338,6 +343,7 @@ export function groupThread(app, params = {}) {
     }
   });
   sendBtn.addEventListener('click', () => {
+    haptic('light');
     send();
     box.focus();
   });
