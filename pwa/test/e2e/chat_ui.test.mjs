@@ -106,6 +106,12 @@ test('a conversation: formatting, quotes, reactions, a poll; swipe to reply; the
   const fits = await page.evaluate(() => [...document.querySelectorAll('[data-testid="chat-react-pick"]')].every((b) => b.getBoundingClientRect().right <= window.innerWidth));
   assert.ok(fits, 'every reaction fits on the screen');
   assert.equal(await page.locator(tid('chat-delete-msg')).count(), 1);
+  // the favourite: 👍 to start with; a long press (here a right click) on ❤️ makes it the double-tap reaction
+  assert.equal(await page.getAttribute(`${tid('chat-react-pick')}.fav`, 'aria-label'), '👍');
+  await page.locator(tid('chat-react-pick')).nth(1).click({ button: 'right' });
+  await page.waitForFunction(() => document.querySelector('[data-testid="chat-react-pick"].fav')?.getAttribute('aria-label') === '❤️', null, { timeout: 10000 });
+  assert.match(await page.textContent('.react-hint'), /❤️/);
+  assert.ok(await page.locator(tid('chat-react-pick')).first().isVisible(), 'choosing a favourite does not react or close the menu');
   await shot(page, 'chatui-05-menu');
   await page.click(tid('chat-delete-msg'));
   await page.waitForFunction(() => document.querySelectorAll('[data-testid="chat-msg"]').length === 29, null, { timeout: 10000 });

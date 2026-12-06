@@ -2429,6 +2429,8 @@
   "Choose any": "여러 개 선택",
   "Choose one": "하나 선택",
   "Votes: {n}": "투표: {n}",
+  "{emoji} is now your double-tap reaction.": "이제 {emoji}이(가) 두 번 탭 반응입니다.",
+  "Double-tap a message to send {emoji}. Long-press a reaction to choose another.": "메시지를 두 번 탭하면 {emoji}을(를) 보냅니다. 반응을 길게 누르면 다른 것을 고를 수 있습니다.",
   "Reply": "답장",
   "Copy text": "텍스트 복사",
   "Delete for me": "나에게서 삭제",

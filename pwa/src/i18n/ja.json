@@ -2429,6 +2429,8 @@
   "Choose any": "複数選択",
   "Choose one": "1つ選択",
   "Votes: {n}": "投票数：{n}",
+  "{emoji} is now your double-tap reaction.": "{emoji} がダブルタップのリアクションになりました。",
+  "Double-tap a message to send {emoji}. Long-press a reaction to choose another.": "メッセージをダブルタップすると {emoji} を送ります。リアクションを長押しすると別のものを選べます。",
   "Reply": "返信",
   "Copy text": "テキストをコピー",
   "Delete for me": "自分だけ削除",

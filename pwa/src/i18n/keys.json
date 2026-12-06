@@ -14283,6 +14283,22 @@
       "n"
     ]
   },
+  "{emoji} is now your double-tap reaction.": {
+    "where": [
+      "screens/chat_rich_ui.js"
+    ],
+    "placeholders": [
+      "emoji"
+    ]
+  },
+  "Double-tap a message to send {emoji}. Long-press a reaction to choose another.": {
+    "where": [
+      "screens/chat_rich_ui.js"
+    ],
+    "placeholders": [
+      "emoji"
+    ]
+  },
   "Reply": {
     "where": [
       "screens/chat_rich_ui.js"

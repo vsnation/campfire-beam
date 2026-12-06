@@ -237,9 +237,9 @@ export function groupThread(app, params = {}) {
     );
     const again = () => ((lastKeys = ''), render());
     el.dataset.msgId = m.id;
-    onHold(el, () => messageMenu(chat, key, m, { onReply: startReply, refresh: again }));
+    onHold(el, () => messageMenu(chat, key, m, { onReply: startReply, refresh: again, app }));
     swipeToReply(el, () => startReply(m));
-    doubleTapReact(el, chat, key, m, again);
+    doubleTapReact(el, chat, key, m, again, app);
     if (rich.quote) {
       rich.quote.onclick = () => {
         jumpTo(list, m.re);

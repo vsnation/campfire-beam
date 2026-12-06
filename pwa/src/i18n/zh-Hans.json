@@ -2429,6 +2429,8 @@
   "Choose any": "可多选",
   "Choose one": "单选",
   "Votes: {n}": "投票数：{n}",
+  "{emoji} is now your double-tap reaction.": "{emoji} 现在是你的双击回应。",
+  "Double-tap a message to send {emoji}. Long-press a reaction to choose another.": "双击消息即可发送 {emoji}。长按某个回应可改选其他。",
   "Reply": "回复",
   "Copy text": "复制文字",
   "Delete for me": "仅为我删除",

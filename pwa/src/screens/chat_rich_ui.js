@@ -10,13 +10,19 @@ import { notice, openSheet, toast, primary, textButton, copyText } from '../lib/
 import { formatAmount } from '../lib/amount.js';
 import { wallet } from '../lib/wallet.js';
 import { displayText } from '../lib/chat_proto.js';
-import { IMAGE_MIMES, AUDIO_MIMES, POLL_OPTIONS_MAX, POLL_OPTION_MAX, POLL_TEXT_MAX, plainText } from '../lib/chat_content.js';
+import { IMAGE_MIMES, AUDIO_MIMES, POLL_OPTIONS_MAX, POLL_OPTION_MAX, POLL_TEXT_MAX, plainText, cleanEmoji } from '../lib/chat_content.js';
 import { fitPhoto, packFile, recordVoice, PHOTO_TARGET, VOICE_MAX_SECONDS } from '../lib/chat_media.js';
 import { deliverExport } from '../lib/export.js';
 import { formatFileSize } from '../lib/wallet_file.js';
 import { t } from '../lib/i18n.js';
 
 export const QUICK_REACTIONS = ['👍', '❤️', '😂', '😮', '😢', '🙏'];
+
+/** The reaction a double tap sends: this wallet's own choice (a per-wallet preference), 👍 until one is made. */
+export function favReaction(app) {
+  const e = app && app.prefs ? cleanEmoji(app.prefs.chatFavReaction) : null;
+  return e || '👍';
+}
 
 const urls = new Map(); // conv + file id -> blob: URL, kept while this wallet is open
 
@@ -152,13 +158,29 @@ export function richKey(m) {
 }
 
 /** The menu on a message (long press or right click): react, reply, copy. */
-export function messageMenu(chat, conv, m, { onReply, refresh }) {
-  openSheet((close) => [
-    h('div', { class: 'react-pick' }, ...QUICK_REACTIONS.map((e) => h('button', { class: 'react-big', type: 'button', 'data-testid': 'chat-react-pick', 'aria-label': e, onclick: async () => {
-      close();
-      await chat.react(conv, m.id, (m.reacts || {}).me === e ? '' : e).catch((x) => toast(x.message));
-      refresh();
-    } }, e))),
+export function messageMenu(chat, conv, m, { onReply, refresh, app = null }) {
+  openSheet((close, rerender) => [
+    h(
+      'div',
+      { class: 'react-pick' },
+      ...QUICK_REACTIONS.map((e) => {
+        const b = h('button', { class: `react-big${app && favReaction(app) === e ? ' fav' : ''}`, type: 'button', 'data-testid': 'chat-react-pick', 'aria-label': e, onclick: async () => {
+          close();
+          await chat.react(conv, m.id, (m.reacts || {}).me === e ? '' : e).catch((x) => toast(x.message));
+          refresh();
+        } }, e);
+        // Long press (or right click) on a reaction: it becomes this wallet's double-tap reaction.
+        if (app) {
+          onHold(b, async () => {
+            await app.setPrefs({ chatFavReaction: e }).catch(() => {});
+            toast(t('{emoji} is now your double-tap reaction.', { emoji: e }));
+            rerender();
+          });
+        }
+        return b;
+      }),
+    ),
+    app ? h('p', { class: 'small center react-hint', text: t('Double-tap a message to send {emoji}. Long-press a reaction to choose another.', { emoji: favReaction(app) }) }) : null,
     h(
       'div',
       { class: 'card list chat-menu' },
@@ -177,14 +199,26 @@ export function messageMenu(chat, conv, m, { onReply, refresh }) {
 /** Opens the menu on long press (touch) or right click (mouse). */
 export function onHold(el, fn) {
   let timer = null;
+  let held = false;
   el.addEventListener('contextmenu', (e) => {
     e.preventDefault();
     fn();
   });
   el.addEventListener('touchstart', () => {
-    timer = setTimeout(fn, 500);
+    held = false;
+    timer = setTimeout(() => {
+      held = true;
+      fn();
+    }, 500);
   }, { passive: true });
   for (const ev of ['touchend', 'touchmove', 'touchcancel']) el.addEventListener(ev, () => clearTimeout(timer), { passive: true });
+  // The tap a finger makes when it lets go after a long press is not a tap: swallowed.
+  el.addEventListener('click', (e) => {
+    if (!held) return;
+    held = false;
+    e.preventDefault();
+    e.stopImmediatePropagation();
+  }, true);
 }
 
 /** The bar above the composer while replying: what is being answered, and × to stop. */
@@ -473,12 +507,13 @@ export function composerKeys(box, { getReply, setReply, lastMessage, onChange })
   });
 }
 
-/** Double-tap (or double-click) a message to send 👍, as Telegram's quick reaction; again takes it back. */
-export function doubleTapReact(el, chat, conv, m, refresh) {
+/** Double-tap (or double-click) a message to send this wallet's favourite reaction; again takes it back. */
+export function doubleTapReact(el, chat, conv, m, refresh, app = null) {
   el.addEventListener('dblclick', async (e) => {
     if (e.target.closest('a, button, audio, img, .poll')) return;
     e.preventDefault();
-    await chat.react(conv, m.id, (m.reacts || {}).me === '👍' ? '' : '👍').catch((x) => toast(x.message));
+    const fav = favReaction(app);
+    await chat.react(conv, m.id, (m.reacts || {}).me === fav ? '' : fav).catch((x) => toast(x.message));
     refresh();
   });
 }

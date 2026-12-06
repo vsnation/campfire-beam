@@ -2708,6 +2708,8 @@
   "Choose any": "Можно выбрать несколько",
   "Choose one": "Выберите один",
   "Votes: {n}": "Голосов: {n}",
+  "{emoji} is now your double-tap reaction.": "{emoji} — теперь ваша реакция на двойное касание.",
+  "Double-tap a message to send {emoji}. Long-press a reaction to choose another.": "Дважды коснитесь сообщения, чтобы отправить {emoji}. Удерживайте реакцию, чтобы выбрать другую.",
   "Reply": "Ответить",
   "Copy text": "Копировать текст",
   "Delete for me": "Удалить у меня",

@@ -561,9 +561,9 @@ export function chatThread(app, params = {}) {
     );
     const again = () => ((lastKeys = ''), render());
     el.dataset.msgId = m.id;
-    onHold(el, () => messageMenu(chat, pk, m, { onReply: startReply, refresh: again }));
+    onHold(el, () => messageMenu(chat, pk, m, { onReply: startReply, refresh: again, app }));
     swipeToReply(el, () => startReply(m));
-    doubleTapReact(el, chat, pk, m, again);
+    doubleTapReact(el, chat, pk, m, again, app);
     if (rich.quote) {
       rich.quote.onclick = () => {
         jumpTo(list, m.re);

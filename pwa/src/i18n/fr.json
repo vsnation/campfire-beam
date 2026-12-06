@@ -2522,6 +2522,8 @@
   "Choose any": "Choix multiples",
   "Choose one": "Un seul choix",
   "Votes: {n}": "Votes : {n}",
+  "{emoji} is now your double-tap reaction.": "{emoji} est maintenant votre réaction au double appui.",
+  "Double-tap a message to send {emoji}. Long-press a reaction to choose another.": "Appuyez deux fois sur un message pour envoyer {emoji}. Maintenez une réaction pour en choisir une autre.",
   "Reply": "Répondre",
   "Copy text": "Copier le texte",
   "Delete for me": "Supprimer pour moi",

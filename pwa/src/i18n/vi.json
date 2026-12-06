@@ -2429,6 +2429,8 @@
   "Choose any": "Chọn nhiều",
   "Choose one": "Chọn một",
   "Votes: {n}": "Lượt bình chọn: {n}",
+  "{emoji} is now your double-tap reaction.": "{emoji} giờ là cảm xúc khi chạm hai lần.",
+  "Double-tap a message to send {emoji}. Long-press a reaction to choose another.": "Chạm hai lần vào tin nhắn để gửi {emoji}. Nhấn giữ một cảm xúc để chọn cái khác.",
   "Reply": "Trả lời",
   "Copy text": "Sao chép văn bản",
   "Delete for me": "Xóa ở phía tôi",

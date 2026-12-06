@@ -2522,6 +2522,8 @@
   "Choose any": "Birden çok seçin",
   "Choose one": "Birini seçin",
   "Votes: {n}": "Oylar: {n}",
+  "{emoji} is now your double-tap reaction.": "{emoji} artık çift dokunma tepkiniz.",
+  "Double-tap a message to send {emoji}. Long-press a reaction to choose another.": "{emoji} göndermek için bir mesaja çift dokunun. Başka birini seçmek için bir tepkiye basılı tutun.",
   "Reply": "Yanıtla",
   "Copy text": "Metni kopyala",
   "Delete for me": "Benim için sil",
