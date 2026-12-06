@@ -2426,6 +2426,15 @@
   "Banned": "ブロック中",
   "Unban": "ブロック解除",
   "Delete this group": "このグループを削除",
+  "New message": "新しいメッセージ",
+  "{n} new · {text}": "新着{n}件 · {text}",
+  "Dismiss": "閉じる",
+  "{label}, {n} unread": {
+    "other": "{label}、未読{n}件"
+  },
+  "New messages in {n} chats": {
+    "other": "{n}件のチャットに新しいメッセージ"
+  },
   "Sending… {pct}%": "送信中… {pct}%",
   "This file arrived damaged and is not shown.": "このファイルは壊れて届いたため表示されません。",
   "You": "自分",

@@ -2426,6 +2426,15 @@
   "Banned": "已封禁",
   "Unban": "解封",
   "Delete this group": "删除这个群组",
+  "New message": "新消息",
+  "{n} new · {text}": "{n} 条新消息 · {text}",
+  "Dismiss": "关闭",
+  "{label}, {n} unread": {
+    "other": "{label}，{n} 条未读"
+  },
+  "New messages in {n} chats": {
+    "other": "{n} 个聊天有新消息"
+  },
   "Sending… {pct}%": "正在发送… {pct}%",
   "This file arrived damaged and is not shown.": "这个文件到达时已损坏，不予显示。",
   "You": "你",

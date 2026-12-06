@@ -2426,6 +2426,15 @@
   "Banned": "차단됨",
   "Unban": "차단 해제",
   "Delete this group": "이 그룹 삭제",
+  "New message": "새 메시지",
+  "{n} new · {text}": "새 메시지 {n}개 · {text}",
+  "Dismiss": "닫기",
+  "{label}, {n} unread": {
+    "other": "{label}, 읽지 않음 {n}개"
+  },
+  "New messages in {n} chats": {
+    "other": "채팅 {n}개에 새 메시지"
+  },
   "Sending… {pct}%": "보내는 중… {pct}%",
   "This file arrived damaged and is not shown.": "이 파일은 손상되어 도착해 표시되지 않습니다.",
   "You": "나",

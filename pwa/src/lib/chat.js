@@ -773,6 +773,25 @@ export function createChat(deps0) {
         .sort((a, b) => b.lastTs - a.lastTs);
     },
 
+    /**
+     * What waits unread, from what is kept here (no contract call): {total, convs: {key: {unread, name, lastText,
+     * lastTs, group}}}, blocked chats left out. Nothing for a wallet without a name: it has no chats to open.
+     */
+    async unreadSummary() {
+      const m = await me().catch(() => null);
+      if (!m || !m.profile) return { total: 0, convs: {} };
+      const idx = await (await deps.vault()).index();
+      const convs = {};
+      let total = 0;
+      for (const [key, c] of Object.entries(idx.convs)) {
+        const n = Number(c && c.unread) || 0;
+        if (!n || idx.blocked[key]) continue;
+        total += n;
+        convs[key] = { unread: n, name: c.name || null, lastText: c.lastText || '', lastTs: c.lastTs || 0, group: P.isGroupTo(key) };
+      }
+      return { total, convs };
+    },
+
     /** Blocks the holder of `pk`: their messages are dropped unread, with no delivery note. */
     async block(pk) {
       if (!KEY_RE.test(pk)) return;

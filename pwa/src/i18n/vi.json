@@ -2426,6 +2426,15 @@
   "Banned": "Đã chặn",
   "Unban": "Bỏ chặn",
   "Delete this group": "Xóa nhóm này",
+  "New message": "Tin nhắn mới",
+  "{n} new · {text}": "{n} tin mới · {text}",
+  "Dismiss": "Đóng",
+  "{label}, {n} unread": {
+    "other": "{label}, {n} chưa đọc"
+  },
+  "New messages in {n} chats": {
+    "other": "Tin nhắn mới trong {n} cuộc trò chuyện"
+  },
   "Sending… {pct}%": "Đang gửi… {pct}%",
   "This file arrived damaged and is not shown.": "Tệp này đến nơi bị hỏng và không được hiển thị.",
   "You": "Bạn",

@@ -2705,6 +2705,21 @@
   "Banned": "Заблокированы",
   "Unban": "Разблокировать",
   "Delete this group": "Удалить эту группу",
+  "New message": "Новое сообщение",
+  "{n} new · {text}": "Новых: {n} · {text}",
+  "Dismiss": "Закрыть",
+  "{label}, {n} unread": {
+    "one": "{label}, {n} непрочитанное",
+    "few": "{label}, {n} непрочитанных",
+    "many": "{label}, {n} непрочитанных",
+    "other": "{label}, {n} непрочитанных"
+  },
+  "New messages in {n} chats": {
+    "one": "Новые сообщения в {n} чате",
+    "few": "Новые сообщения в {n} чатах",
+    "many": "Новые сообщения в {n} чатах",
+    "other": "Новые сообщения в {n} чатах"
+  },
   "Sending… {pct}%": "Отправка… {pct}%",
   "This file arrived damaged and is not shown.": "Этот файл пришёл повреждённым и не показывается.",
   "You": "Вы",

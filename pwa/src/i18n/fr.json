@@ -2519,6 +2519,17 @@
   "Banned": "Bannis",
   "Unban": "Débannir",
   "Delete this group": "Supprimer ce groupe",
+  "New message": "Nouveau message",
+  "{n} new · {text}": "{n} nouveaux · {text}",
+  "Dismiss": "Fermer",
+  "{label}, {n} unread": {
+    "one": "{label}, {n} non lu",
+    "other": "{label}, {n} non lus"
+  },
+  "New messages in {n} chats": {
+    "one": "Nouveaux messages dans {n} discussion",
+    "other": "Nouveaux messages dans {n} discussions"
+  },
   "Sending… {pct}%": "Envoi… {pct} %",
   "This file arrived damaged and is not shown.": "Ce fichier est arrivé endommagé et ne s’affiche pas.",
   "You": "Vous",

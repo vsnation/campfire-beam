@@ -17,6 +17,7 @@ import { reconcileOwnNode } from './lib/own_node.js';
 import { BUILT, APP_VERSION } from './lib/version.js';
 import { toast, canAutofocus } from './lib/ui.js';
 import { installAutoLock } from './lib/auto_lock.js';
+import { installChatNews } from './screens/chat_news_ui.js';
 import { installResumeClock, takeResume, takeRoute, noteRoute, dropResume } from './lib/session_resume.js';
 
 import welcome from './screens/welcome.js';
@@ -197,6 +198,7 @@ export const app = {
     this.currentName = name;
     this.params = params;
     if (this.dbPass) noteRoute(name, params);
+    if (this.onScreen) this.onScreen(name, params);
     const r = SCREENS[name](this, params) || {};
     this.current = r;
     root.appendChild(r.el || r);
@@ -333,6 +335,8 @@ installPaymentNotices(app);
 // Auto-lock, on screen and out of sight (lib/auto_lock.js): out of sight it locks there and then.
 installAutoLock(app);
 installResumeClock();
+// New messages while the wallet is open elsewhere in the app: the red count and a short card (screens/chat_news_ui.js).
+installChatNews(app, { needsWallet: (n) => NEEDS_WALLET.has(n) });
 
 async function boot() {
   if (BUILT && swSupported()) {

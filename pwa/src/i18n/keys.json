@@ -14266,6 +14266,50 @@
       "screens/chat_groups_ui.js"
     ]
   },
+  "New message": {
+    "where": [
+      "screens/chat_news_ui.js"
+    ]
+  },
+  "{n} new · {text}": {
+    "where": [
+      "screens/chat_news_ui.js"
+    ],
+    "placeholders": [
+      "n",
+      "text"
+    ]
+  },
+  "Dismiss": {
+    "where": [
+      "screens/chat_news_ui.js"
+    ]
+  },
+  "{label}, {n} unread": {
+    "where": [
+      "screens/chat_news_ui.js"
+    ],
+    "placeholders": [
+      "label",
+      "n"
+    ],
+    "count": {
+      "one": "{label}, {n} unread",
+      "other": "{label}, {n} unread"
+    }
+  },
+  "New messages in {n} chats": {
+    "where": [
+      "screens/chat_news_ui.js"
+    ],
+    "placeholders": [
+      "n"
+    ],
+    "count": {
+      "one": "New messages in {n} chat",
+      "other": "New messages in {n} chats"
+    }
+  },
   "Sending… {pct}%": {
     "where": [
       "screens/chat_rich_ui.js"

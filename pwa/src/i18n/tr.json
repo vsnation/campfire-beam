@@ -2519,6 +2519,17 @@
   "Banned": "Engellenenler",
   "Unban": "Engeli kaldır",
   "Delete this group": "Bu grubu sil",
+  "New message": "Yeni mesaj",
+  "{n} new · {text}": "{n} yeni · {text}",
+  "Dismiss": "Kapat",
+  "{label}, {n} unread": {
+    "one": "{label}, {n} okunmamış",
+    "other": "{label}, {n} okunmamış"
+  },
+  "New messages in {n} chats": {
+    "one": "{n} sohbette yeni mesajlar",
+    "other": "{n} sohbette yeni mesajlar"
+  },
   "Sending… {pct}%": "Gönderiliyor… %{pct}",
   "This file arrived damaged and is not shown.": "Bu dosya bozuk ulaştı ve gösterilmiyor.",
   "You": "Siz",
