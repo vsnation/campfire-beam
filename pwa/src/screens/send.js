@@ -338,6 +338,8 @@ export default function send(app) {
       title: t('Send'),
       back: () => {
         app.sendDraft = null;
+        // A tip started in a chat is given up with it: a later payment to the same person is not posted there.
+        app.chatTip = null;
         app.back('home');
       },
       actions: [cta],

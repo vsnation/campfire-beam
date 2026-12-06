@@ -2245,6 +2245,14 @@
       "lib/chat.js"
     ]
   },
+  "The wallet is locked.": {
+    "where": [
+      "lib/chat.js",
+      "lib/contracts.js",
+      "lib/engine.js",
+      "screens/review.js"
+    ]
+  },
   "Another messages transaction is in progress. Finish or cancel it first.": {
     "where": [
       "lib/chat.js"
@@ -2383,6 +2391,12 @@
     ]
   },
   "BEAM sent": {
+    "where": [
+      "lib/chat.js",
+      "screens/chat_rich_ui.js"
+    ]
+  },
+  "Says they sent a payment": {
     "where": [
       "lib/chat.js",
       "screens/chat_rich_ui.js"
@@ -3031,13 +3045,6 @@
   "This app was closed.": {
     "where": [
       "lib/contracts.js"
-    ]
-  },
-  "The wallet is locked.": {
-    "where": [
-      "lib/contracts.js",
-      "lib/engine.js",
-      "screens/review.js"
     ]
   },
   "This part of the wallet only runs BEAM names. Nothing was sent.": {
@@ -7941,6 +7948,7 @@
   "Hide": {
     "where": [
       "lib/update_ui.js",
+      "screens/chat_groups_ui.js",
       "screens/eth_settings.js"
     ]
   },
@@ -13934,7 +13942,27 @@
       "screens/chat_groups_ui.js"
     ]
   },
-  "Decline": {
+  "Hide this invite": {
+    "where": [
+      "screens/chat_groups_ui.js"
+    ]
+  },
+  "Only here, and free. You can still be invited again.": {
+    "where": [
+      "screens/chat_groups_ui.js"
+    ]
+  },
+  "Decline for everyone to see": {
+    "where": [
+      "screens/chat_groups_ui.js"
+    ]
+  },
+  "Removes the invite from the contract. This costs a network fee.": {
+    "where": [
+      "screens/chat_groups_ui.js"
+    ]
+  },
+  "Invite": {
     "where": [
       "screens/chat_groups_ui.js"
     ]
@@ -14222,6 +14250,11 @@
       "screens/chat_groups_ui.js"
     ]
   },
+  "This file arrived damaged and is not shown.": {
+    "where": [
+      "screens/chat_rich_ui.js"
+    ]
+  },
   "You": {
     "where": [
       "screens/chat_rich_ui.js",
@@ -14239,12 +14272,35 @@
       "screens/chat_rich_ui.js"
     ]
   },
-  "Check Activity: it arrives there": {
+  "They say they sent you this. Not checked: look in Activity.": {
     "where": [
       "screens/chat_rich_ui.js"
     ]
   },
-  "This file arrived damaged and is not shown.": {
+  "They say they sent this to {name}.": {
+    "where": [
+      "screens/chat_rich_ui.js"
+    ],
+    "placeholders": [
+      "name"
+    ]
+  },
+  "someone else": {
+    "where": [
+      "screens/chat_rich_ui.js"
+    ]
+  },
+  "Not kept: this chat already holds as many files as it can. Delete some, or ask them to send it again.": {
+    "where": [
+      "screens/chat_rich_ui.js"
+    ]
+  },
+  "Files are not kept in chat backups.": {
+    "where": [
+      "screens/chat_rich_ui.js"
+    ]
+  },
+  "Some pieces of this file did not arrive. Ask them to send it again.": {
     "where": [
       "screens/chat_rich_ui.js"
     ]
@@ -14363,7 +14419,7 @@
       "screens/chat_rich_ui.js"
     ]
   },
-  "Compressed when that helps.": {
+  "Sent as it is (compressed when that helps), with everything the file holds: for a photo, where it was taken.": {
     "where": [
       "screens/chat_rich_ui.js"
     ]
@@ -14422,6 +14478,14 @@
   "The microphone could not be used. Allow it for this site in the browser settings.": {
     "where": [
       "screens/chat_rich_ui.js"
+    ]
+  },
+  "{time}: the most a voice message can be. Send it?": {
+    "where": [
+      "screens/chat_rich_ui.js"
+    ],
+    "placeholders": [
+      "time"
     ]
   },
   "Files up to {max} can be sent here.": {
@@ -21271,6 +21335,32 @@
       "screens/messages.js"
     ]
   },
+  "Block {name}": {
+    "where": [
+      "screens/messages.js"
+    ],
+    "placeholders": [
+      "name"
+    ]
+  },
+  "Their messages stop reaching you. They are not told.": {
+    "where": [
+      "screens/messages.js"
+    ]
+  },
+  "Only from this device. You stay in the group.": {
+    "where": [
+      "screens/messages.js"
+    ]
+  },
+  "Only from this device. {name} keeps their copy.": {
+    "where": [
+      "screens/messages.js"
+    ],
+    "placeholders": [
+      "name"
+    ]
+  },
   "No messages yet": {
     "where": [
       "screens/messages.js"
@@ -21355,6 +21445,11 @@
       "screens/messages.js"
     ]
   },
+  "Could not check who this is right now. Try again in a moment.": {
+    "where": [
+      "screens/messages.js"
+    ]
+  },
   "In this chat a tip goes to {name}: write /tip and the amount.": {
     "where": [
       "screens/messages.js"
@@ -21377,27 +21472,6 @@
     ]
   },
   "Unblock {name}": {
-    "where": [
-      "screens/messages.js"
-    ],
-    "placeholders": [
-      "name"
-    ]
-  },
-  "Block {name}": {
-    "where": [
-      "screens/messages.js"
-    ],
-    "placeholders": [
-      "name"
-    ]
-  },
-  "Their messages stop reaching you. They are not told.": {
-    "where": [
-      "screens/messages.js"
-    ]
-  },
-  "Only from this device. {name} keeps their copy.": {
     "where": [
       "screens/messages.js"
     ],
@@ -25565,6 +25639,11 @@
     ]
   },
   "Keep Beam PWA open until it completes. If nobody accepts it, it is cancelled and the money stays yours.": {
+    "where": [
+      "screens/review.js"
+    ]
+  },
+  "Once it is sent, the chat you came from shows it too.": {
     "where": [
       "screens/review.js"
     ]

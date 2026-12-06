@@ -111,7 +111,11 @@ export async function recordVoice() {
   rec.ondataavailable = (e) => e.data && e.data.size && chunks.push(e.data);
   rec.start(1000);
   const end = () => stream.getTracks().forEach((t) => t.stop());
-  const timer = setTimeout(() => rec.state === 'recording' && rec.stop(), VOICE_MAX_SECONDS * 1000);
+  // At the limit the recording stops and the microphone is let go; what was recorded waits for stop() or cancel().
+  const timer = setTimeout(() => {
+    if (rec.state === 'recording') rec.stop();
+    end();
+  }, (VOICE_MAX_SECONDS + 1) * 1000);
   return {
     stop: () =>
       new Promise((res) => {

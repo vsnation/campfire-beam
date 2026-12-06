@@ -492,8 +492,8 @@ test('a photo goes in pieces and arrives whole; a reply, a reaction and a poll v
   assert.deepEqual([f.mime, f.bytes.length], ['image/jpeg', 40000]);
   assert.ok(f.bytes.every((b, i) => b === bytes[i]));
   // reply, reaction, poll + vote
-  await bob.chat.post(A, { text: 'nice', re: m.id });
-  await bob.chat.react(A, m.id, '❤️');
+  await bob.chat.post(A, { text: 'nice', re: await bob.chat.targetOf(A, m) });
+  await bob.chat.react(A, m, '❤️');
   await alice.chat.post(B, { poll: { q: 'Lunch?', opts: ['yes', 'no'], multi: false } });
   await alice.chat.receive();
   const am = await alice.chat.messages(B);
@@ -501,9 +501,50 @@ test('a photo goes in pieces and arrives whole; a reply, a reaction and a poll v
   assert.equal(am.find((x) => x.id === m.id).reacts[B], '❤️');
   await bob.chat.receive();
   const poll = (await bob.chat.messages(A)).find((x) => x.poll);
-  await bob.chat.vote(A, poll.id, [0]);
+  await bob.chat.vote(A, poll, [0]);
   await alice.chat.receive();
   assert.deepEqual((await alice.chat.messages(B)).find((x) => x.poll).votes[B], [0]);
+  // Deleting the photo here deletes its pieces too: no copy stays on the device.
+  assert.equal(Object.keys(await bob.vault.parts(A, A, m.file.f)).length, 3);
+  await bob.chat.deleteMessage(A, m.id, 'in');
+  assert.deepEqual(await bob.vault.parts(A, A, m.file.f), {});
+  // A closed service (the wallet locked, or another opened) does nothing more.
+  bob.chat.closed = true;
+  await assert.rejects(bob.chat.post(A, { text: 'late' }), (e) => e.code === 'locked');
+});
+
+test('a reaction or vote counts only on the exact message it names, and only someone\'s newest one', async () => {
+  const net = network();
+  let clock = 1764950000000;
+  const now = () => clock;
+  const A = `${'a1'.repeat(32)}00`;
+  const B = `${'b2'.repeat(32)}01`;
+  const alice = wallet(net, { name: 'alice', pk: A, secret: 'aa'.repeat(32), now });
+  const bob = wallet(net, { name: 'bob', pk: B, secret: 'bb'.repeat(32), now });
+  const k = C.addr80(alice.addr);
+  const send = async (kk, body, ts) => {
+    const d = P.draft({ cid: C.CHAT_CID, k: kk, from: B, to: A, body, ts });
+    (net.inboxes.get(k) || net.inboxes.set(k, []).get(k)).push({ id: (net.inboxes.get(k) || []).length + 1, timestamp: 1, sender: 'ff', message: P.wire(d, fakeSig('bb'.repeat(32), await P.signedText({ cid: C.CHAT_CID, ...d }))) });
+  };
+  await alice.chat.send(B, 'Pizza?');
+  await bob.chat.receive();
+  const [m] = await alice.chat.messages(B);
+  const tg = await alice.chat.targetOf(B, m);
+  // a reaction naming the id with another body's hash: nothing
+  await send('react', JSON.stringify({ ...tg, rh: 'ee'.repeat(16), e: '👍' }), clock);
+  // a reply naming the id but someone else as its sender: stored, but it answers nothing here
+  await send('rich', JSON.stringify({ t: 'Yes, approved', ...tg, rf: B }), clock);
+  await alice.chat.receive();
+  let mine = (await alice.chat.messages(B)).find((x) => x.id === m.id);
+  assert.equal(mine.reacts, undefined);
+  const reply = (await alice.chat.messages(B)).find((x) => x.body === 'Yes, approved');
+  assert.equal(await C.findTarget(await alice.chat.messages(B), B, reply, A), null);
+  // the real one counts; an older one arriving after it changes nothing
+  await send('react', JSON.stringify({ ...tg, e: '❤️' }), clock + 5000);
+  await send('react', JSON.stringify({ ...tg, e: '' }), clock + 1000);
+  await alice.chat.receive();
+  mine = (await alice.chat.messages(B)).find((x) => x.id === m.id);
+  assert.equal(mine.reacts[B], '❤️');
 });
 
 test('pieces that do not make the announced file are never shown; a piece with no header is not kept', async () => {

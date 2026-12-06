@@ -26,7 +26,7 @@ import { chatVaultFor } from '../lib/chat_vault.js';
 import { displayText, BODY_MAX_CHARS } from '../lib/chat_proto.js';
 import { t, tk, dateLocale } from '../lib/i18n.js';
 import { exportChatsSheet, pickChatsFile } from './chat_backup_ui.js';
-import { groupAvatar, inviteRow, createGroupSheet, findGroupsSheet } from './chat_groups_ui.js';
+import { groupAvatar, inviteRow, hiddenInvites, createGroupSheet, findGroupsSheet } from './chat_groups_ui.js';
 import { richParts, richKey, messageMenu, onHold, replyBar, attachButton, voiceButton, formatText, swipeToReply, composerKeys, doubleTapReact, jumpTo, parseTip, startTip, forgetMedia } from './chat_rich_ui.js';
 
 const POLL_MS = 5000;
@@ -322,7 +322,9 @@ export default function messages(app) {
       where === 'elsewhere'
         ? notice('warn', h('strong', { text: `${t('Messages to {name} go to another device.', { name: at(me.profile.name) })} ` }), h('button', { class: 'btn btn-text btn-small inline', type: 'button', 'data-testid': 'chat-move-here', onclick: () => moveHere() }, t('Get them here')))
         : null;
-    const invitesCard = invites.length ? [h('h3', { class: 'section-title', text: t('Invites') }), h('div', { class: 'card list', 'data-testid': 'group-invites' }, ...invites.map((inv) => inviteRow(app, inv)))] : [];
+    const hidden = hiddenInvites(app);
+    invites = invites.filter((inv) => !hidden.has(inv.gid));
+    const invitesCard = invites.length ? [h('h3', { class: 'section-title', text: t('Invites') }), h('div', { class: 'card list', 'data-testid': 'group-invites' }, ...invites.map((inv) => inviteRow(app, inv, () => renderList())))] : [];
     const list = convs.length
       ? h('div', { class: 'card list', 'data-testid': 'chat-list' }, ...convs.map((c) => convRow(c)))
       : h(
@@ -339,10 +341,35 @@ export default function messages(app) {
     actions.classList.remove('hidden');
   }
 
+  /** Long press (or right click) on a chat in the list: delete it or block them without opening it. */
+  function rowMenu(c) {
+    const who = c.group ? displayText(c.name || '') : c.name ? at(c.name) : t('No name now');
+    openSheet((close) => [
+      h('h2', { class: 'title', text: who }),
+      h(
+        'div',
+        { class: 'card list chat-menu' },
+        c.group || c.blocked
+          ? null
+          : h('button', { class: 'row danger', type: 'button', 'data-testid': 'chat-row-block', onclick: async () => {
+            close();
+            await chat.block(c.pk).catch((e) => toast(why(e)));
+            renderList();
+          } }, icon('close'), h('span', { class: 'main' }, h('div', { class: 't', text: t('Block {name}', { name: who }) }), h('div', { class: 's', text: t('Their messages stop reaching you. They are not told.') }))),
+        h('button', { class: 'row danger', type: 'button', 'data-testid': 'chat-row-delete', onclick: async () => {
+          close();
+          await chat.deleteConversation(c.pk).catch((e) => toast(why(e)));
+          renderList();
+        } }, icon('trash'), h('span', { class: 'main' }, h('div', { class: 't', text: t('Delete chat') }), h('div', { class: 's', text: c.group ? t('Only from this device. You stay in the group.') : t('Only from this device. {name} keeps their copy.', { name: who }) }))),
+      ),
+      textButton(t('Cancel'), close),
+    ], { label: who });
+  }
+
   function convRow(c) {
     const text = displayText(c.lastText).replace(/\s+/g, ' ').slice(0, 80);
     const unread = Math.min(c.unread || 0, 99);
-    return h(
+    const row = h(
       'button',
       { class: `row chat-row${unread ? ' unread' : ''}${c.group ? ' group' : ''}`, 'data-testid': 'chat-row', 'data-name': c.name || '', 'data-group': c.group ? '1' : '', onclick: () => (c.group ? app.go('groupThread', { gid: c.gid, name: c.name }) : app.go('chatThread', { pk: c.pk })) },
       c.group ? groupAvatar(c.name) : avatar(c.name),
@@ -353,6 +380,9 @@ export default function messages(app) {
         h('span', { class: 'line' }, h('span', { class: 's' }, c.lastDir === 'out' && c.lastTs ? h('span', { class: 'you', text: `${t('You')}: ` }) : null, text || (c.group && !c.lastTs ? t('No messages yet') : '')), c.blocked ? h('span', { class: 'tag', text: t('Blocked') }) : unread ? h('span', { class: 'badge', 'data-testid': 'chat-unread', text: String(unread) }) : null),
       ),
     );
+    // A chat with nothing in it yet (a group just joined) has nothing to delete.
+    if (c.lastTs) onHold(row, () => rowMenu(c));
+    return row;
   }
 
   async function moveHere() {
@@ -591,9 +621,17 @@ export function chatThread(app, params = {}) {
     // "/tip 2.5": not a message. The wallet's Send review asks for approval; nothing is paid from here.
     const tip = text == null ? parseTip(body) : null;
     if (tip) {
-      if (tip.name && peer && tip.name !== peer.name) return toast(t('In this chat a tip goes to {name}: write /tip and the amount.', { name: at(peer.name) }));
-      if (!peer || !peer.addr) return toast(t('This person no longer has a name, so messages cannot reach them.'));
-      const re = replyTo ? replyTo.id : null;
+      // Who gets it, read again now: the address must be the one their name holds at this moment.
+      let to;
+      try {
+        to = await chat.lookupPk(pk, true);
+      } catch {
+        return toast(t('Could not check who this is right now. Try again in a moment.'));
+      }
+      if (!to) return toast(t('This person no longer has a name, so messages cannot reach them.'));
+      peer = to;
+      if (tip.name && tip.name !== peer.name) return toast(t('In this chat a tip goes to {name}: write /tip and the amount.', { name: at(peer.name) }));
+      const re = replyTo || null;
       startReply(null);
       box.value = '';
       box.dispatchEvent(new Event('input')); // the height and the send/mic switch follow
@@ -603,7 +641,7 @@ export function chatThread(app, params = {}) {
       box.value = '';
       box.dispatchEvent(new Event('input')); // the height and the send/mic switch follow
     }
-    const re = replyTo && text == null ? replyTo.id : null;
+    const re = replyTo && text == null ? replyTo : null;
     if (re) startReply(null);
     const p = re ? chat.post(pk, { text: body, re }) : chat.send(pk, body, id ? { id } : {});
     setTimeout(() => render().then(scrollDown), 50);
@@ -632,7 +670,10 @@ export function chatThread(app, params = {}) {
     box.focus();
   });
 
-  chat
+  // Who this is (their name and the address messages and BEAM go to). A lookup that could not run (the engine
+  // busy, the network away) is tried again every few seconds; only an answer of "no name" closes the chat.
+  const findPeer = () =>
+    chat
     .lookupPk(pk, true)
     .then((p) => {
       if (!alive) return;
@@ -652,7 +693,10 @@ export function chatThread(app, params = {}) {
         grow();
       }
     })
-    .catch(() => {});
+    .catch(() => {
+      if (alive) setTimeout(findPeer, 5000);
+    });
+  findPeer();
 
   const composerIn = h('div', { class: 'chat-composer-in' });
   const helpers = { getReply: () => replyTo, clearReply: () => startReply(null), refresh: () => render().then(scrollDown), slot: composerIn };

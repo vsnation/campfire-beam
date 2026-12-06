@@ -29,6 +29,7 @@ const VERSION = 1;
 const MAX_ITERATIONS = 20000000;
 
 /** Messages kept per conversation (the oldest go first). */
+const RH_RE = /^[0-9a-f]{32}$/;
 export const MESSAGES_MAX = 1000;
 /** Conversations kept (the least recent go first, with their messages). */
 export const CONVERSATIONS_MAX = 500;
@@ -60,6 +61,11 @@ function emptyIndex() {
   return { lastId: 0, address: null, seen: {}, convs: {}, blocked: {} };
 }
 
+/** Whose pieces a file message's are (the vault's piece records are kept per sender): 'me', or their key. */
+export function fileOwner(conv, m) {
+  return m.dir === 'out' ? 'me' : String(conv).startsWith('g') ? m.from : conv;
+}
+
 export function cleanMsg(m) {
   if (!m || typeof m !== 'object' || !isMsgId(m.id) || (m.dir !== 'in' && m.dir !== 'out')) return null;
   if (!Number.isSafeInteger(m.ts) || typeof m.body !== 'string') return null;
@@ -71,13 +77,18 @@ export function cleanMsg(m) {
   // In a group: who wrote it (their chat key).
   if (m.dir === 'in' && isKey(m.from)) out.from = m.from;
   // What a message can carry beyond text (lib/chat_content.js), each checked again here.
-  if (isMsgId(m.re)) out.re = m.re;
+  // A hash of the exact body its sender signed: what a reply, reaction or vote must name to count.
+  if (typeof m.h === 'string' && RH_RE.test(m.h)) out.h = m.h;
+  // A reply: the message answered, by id, its sender's key and that hash (all three, or none).
+  if (isMsgId(m.re) && typeof m.rh === 'string' && RH_RE.test(m.rh) && (isKey(m.rf) || m.rf === 'me')) Object.assign(out, { re: m.re, rh: m.rh, rf: m.rf });
   const file = cleanFile(m.file);
   if (file) {
     out.file = file;
     if (Number.isSafeInteger(m.got) && m.got >= 0 && m.got <= FILE_MAX_PARTS) out.got = m.got;
     if (m.done === true) out.done = true;
     if (m.bad === true) out.bad = true;
+    // Not kept: this chat already held as many file bytes as it may (its pieces were never stored).
+    if (m.dropped === true) out.dropped = true;
   }
   const poll = cleanPoll(m.poll);
   if (poll) {
@@ -85,11 +96,17 @@ export function cleanMsg(m) {
     out.votes = {};
     if (m.votes && typeof m.votes === 'object') for (const [k, v] of Object.entries(m.votes).slice(0, 600)) if ((isKey(k) || k === 'me') && Array.isArray(v) && v.length <= POLL_OPTIONS_MAX && v.every((i) => Number.isSafeInteger(i) && i >= 0 && i < poll.opts.length)) out.votes[k] = v;
   }
-  if (m.tip && typeof m.tip === 'object' && typeof m.tip.amount === 'string' && /^[1-9][0-9]{0,17}$/.test(m.tip.amount)) out.tip = { amount: m.tip.amount, aid: Number.isSafeInteger(m.tip.aid) && m.tip.aid >= 0 && m.tip.aid <= 0xffffffff ? m.tip.aid : 0, ...(typeof m.tip.txId === 'string' && /^[0-9a-f]{32}$/.test(m.tip.txId) ? { txId: m.tip.txId } : {}) };
+  if (m.tip && typeof m.tip === 'object' && typeof m.tip.amount === 'string' && /^[1-9][0-9]{0,17}$/.test(m.tip.amount) && isKey(m.tip.to)) out.tip = { amount: m.tip.amount, aid: Number.isSafeInteger(m.tip.aid) && m.tip.aid >= 0 && m.tip.aid <= 0xffffffff ? m.tip.aid : 0, to: m.tip.to, ...(typeof m.tip.txId === 'string' && /^[0-9a-f]{32}$/.test(m.tip.txId) ? { txId: m.tip.txId } : {}) };
   if (m.reacts && typeof m.reacts === 'object') {
     const r = {};
     for (const [k, v] of Object.entries(m.reacts).slice(0, 600)) if ((isKey(k) || k === 'me') && cleanEmoji(v)) r[k] = v;
     if (Object.keys(r).length) out.reacts = r;
+  }
+  // When each person's newest reaction or vote here was signed: an older one arriving later changes nothing.
+  if (m.mts && typeof m.mts === 'object') {
+    const r = {};
+    for (const [k, v] of Object.entries(m.mts).slice(0, 1200)) if (/^[rv]:/.test(k) && isKey(k.slice(2)) && Number.isSafeInteger(v) && v >= 0) r[k] = v;
+    if (Object.keys(r).length) out.mts = r;
   }
   // too long: refused, never cut (the cheap length first; a code point is at most 2 UTF-16 units)
   if (out.body.length > TEXT_MAX_CHARS * 2 || (out.body.length > TEXT_MAX_CHARS && [...out.body].length > TEXT_MAX_CHARS)) return null;
@@ -278,6 +295,9 @@ export class ChatVault {
         },
       };
       const r = await fn(tx);
+      // What each touched conversation held before: a file whose message is gone takes its pieces with it.
+      const before = new Map();
+      for (const pk of touched.keys()) before.set(pk, await this.#conv(pk));
       // bounds
       // A conversation no longer in the index (deleted, or never started) is written empty.
       const dropped = [];
@@ -307,10 +327,22 @@ export class ChatVault {
         await this.#writeRecord(`c:${id}`, this.keys.conv(id), c);
         this.#convs.set(pk, c);
       }
+      for (const pk of dropped) if (!before.has(pk)) before.set(pk, await this.#conv(pk));
+      const gone = [];
+      for (const [pk, old] of before) {
+        const kept = new Set(((touched.get(pk) || { msgs: [] }).msgs || []).filter((m) => m.file).map((m) => fileOwner(pk, m) + '|' + m.file.f));
+        for (const m of old.msgs || []) if (m.file && !kept.has(fileOwner(pk, m) + '|' + m.file.f)) gone.push([pk, fileOwner(pk, m), m.file.f]);
+      }
       for (const pk of dropped) {
         const id = await this.#convId(pk);
         await this.#writeRecord(`c:${id}`, this.keys.conv(id), { msgs: [] });
         this.#convs.delete(pk);
+      }
+      // The pieces of files no longer in any message: deleted (a photo deleted from a chat leaves no copy).
+      for (const [pk, owner, f] of gone) {
+        const id = await this.#partsId(pk, owner, f);
+        if (typeof this.kv.del === 'function') await this.kv.del(this.keys.conv(`a${id}`));
+        else await this.kv.set(this.keys.conv(`a${id}`), null);
       }
       await this.#writeRecord('index', this.keys.index, index);
       this.#index = index;

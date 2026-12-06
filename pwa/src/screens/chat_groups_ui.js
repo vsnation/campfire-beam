@@ -124,7 +124,7 @@ export function findGroupsSheet(app) {
 }
 
 /** An invite in the Messages list: who asked, and Join or Decline. */
-export function inviteRow(app, inv) {
+export function inviteRow(app, inv, onHide = () => {}) {
   const chat = chatOf(app);
   return h(
     'div',
@@ -134,9 +134,37 @@ export function inviteRow(app, inv) {
     inv.deleted
       ? null
       : secondary(t('Join'), () => change(chat, 'join', { gid: inv.gid }, { group: inv.name }), { 'data-testid': 'group-invite-join' }),
-    // Declining is an "uninvite" signed by the invited key itself, naming itself.
-    textButton(t('Decline'), async () => change(chat, 'uninvite', { gid: inv.gid, target: (await chat.me()).pk }, { group: inv.name, self: true }), { 'data-testid': 'group-invite-decline' }),
+    // Hide: free, on this device and for this wallet only. Declining on-chain (an "uninvite" signed by the
+    // invited key itself) costs a network fee, so it is offered in the menu, not as the first choice.
+    textButton(t('Hide'), () => inviteMenu(app, chat, inv, onHide), { 'data-testid': 'group-invite-decline' }),
   );
+}
+
+/** The invites this wallet hid (group ids), kept per wallet on this device. */
+export function hiddenInvites(app) {
+  const x = app && app.prefs && app.prefs.chatHiddenInvites;
+  return new Set(Array.isArray(x) ? x.filter((g) => typeof g === 'string' && /^[0-9a-f]{64}$/.test(g)) : []);
+}
+
+function inviteMenu(app, chat, inv, onHide) {
+  openSheet((close) => [
+    h('h2', { class: 'title', text: displayText(inv.name) }),
+    h(
+      'div',
+      { class: 'card list chat-menu' },
+      h('button', { class: 'row', type: 'button', 'data-testid': 'group-invite-hide', onclick: async () => {
+        close();
+        const next = [...hiddenInvites(app), inv.gid].slice(-500);
+        await app.setPrefs({ chatHiddenInvites: next }).catch(() => {});
+        onHide();
+      } }, icon('eye'), h('span', { class: 'main' }, h('div', { class: 't', text: t('Hide this invite') }), h('div', { class: 's', text: t('Only here, and free. You can still be invited again.') }))),
+      h('button', { class: 'row danger', type: 'button', 'data-testid': 'group-invite-refuse', onclick: async () => {
+        close();
+        change(chat, 'uninvite', { gid: inv.gid, target: (await chat.me()).pk }, { group: inv.name, self: true });
+      } }, icon('close'), h('span', { class: 'main' }, h('div', { class: 't', text: t('Decline for everyone to see') }), h('div', { class: 's', text: t('Removes the invite from the contract. This costs a network fee.') }))),
+    ),
+    textButton(t('Cancel'), close),
+  ], { label: t('Invite') });
 }
 
 // ---------------------------------------------------------------- the group conversation
@@ -268,7 +296,7 @@ export function groupThread(app, params = {}) {
       if (!to) return toast(tip.name ? t('{name} is not in this group.', { name: at(tip.name) }) : t('They are not in this group any more.'));
       const person = await chat.lookupPk(to.pk, true).catch(() => null);
       if (!person) return toast(t('This person no longer has a name, so messages cannot reach them.'));
-      const re = replyTo ? replyTo.id : null;
+      const re = replyTo || null;
       startReply(null);
       box.value = '';
       box.dispatchEvent(new Event('input')); // the height and the send/mic switch follow
@@ -278,7 +306,7 @@ export function groupThread(app, params = {}) {
       box.value = '';
       box.dispatchEvent(new Event('input')); // the height and the send/mic switch follow
     }
-    const re = replyTo && text == null ? replyTo.id : null;
+    const re = replyTo && text == null ? replyTo : null;
     if (re) startReply(null);
     const p = re ? chat.post(key, { text: body, re }) : chat.sendGroup(gid, body, id ? { id } : {});
     setTimeout(() => render(), 50);

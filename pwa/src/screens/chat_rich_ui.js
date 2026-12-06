@@ -8,9 +8,9 @@ import { h, put } from '../lib/dom.js';
 import { icon } from '../lib/icons.js';
 import { notice, openSheet, toast, primary, textButton, copyText } from '../lib/ui.js';
 import { formatAmount } from '../lib/amount.js';
-import { wallet } from '../lib/wallet.js';
+import { wallet, txStatusText } from '../lib/wallet.js';
 import { displayText } from '../lib/chat_proto.js';
-import { IMAGE_MIMES, AUDIO_MIMES, POLL_OPTIONS_MAX, POLL_OPTION_MAX, POLL_TEXT_MAX, plainText, cleanEmoji } from '../lib/chat_content.js';
+import { IMAGE_MIMES, AUDIO_MIMES, POLL_OPTIONS_MAX, POLL_OPTION_MAX, POLL_TEXT_MAX, IMAGE_MAX_PIXELS, plainText, cleanEmoji, imageSize } from '../lib/chat_content.js';
 import { fitPhoto, packFile, recordVoice, PHOTO_TARGET, VOICE_MAX_SECONDS } from '../lib/chat_media.js';
 import { deliverExport } from '../lib/export.js';
 import { formatFileSize } from '../lib/wallet_file.js';
@@ -24,12 +24,64 @@ export function favReaction(app) {
   return e || '👍';
 }
 
-const urls = new Map(); // conv + file id -> blob: URL, kept while this wallet is open
+// Decoded photos and voice messages, as blob: URLs, while this wallet is open. Keyed by conversation, sender and
+// the file's SHA-256 (a file id is the sender's choice: another sender reusing it gets another entry). At most
+// MEDIA_CACHE_MAX bytes: the oldest go first.
+const urls = new Map();
+let cached = 0;
+const MEDIA_CACHE_MAX = 48 * 1024 * 1024;
+const mediaKey = (conv, m) => `${conv}|${m.dir === 'out' ? 'me' : m.from || conv}|${m.file.sha}`;
 
 /** Lock or switching wallets: every decoded photo and voice message leaves memory (several wallets share a device). */
 export function forgetMedia() {
   for (const u of urls.values()) if (u.href) URL.revokeObjectURL(u.href);
   urls.clear();
+  cached = 0;
+  stopRecording();
+}
+
+/**
+ * A photo or voice message of `m` ready to show: {href, mime}, null when it is not one (or not shown: an image of
+ * more than IMAGE_MAX_PIXELS, which a small file can claim and then take gigabytes to draw), undefined when
+ * damaged. Packed files are never shown here: they are saved, on a tap.
+ */
+async function mediaOf(chat, conv, m) {
+  const key = mediaKey(conv, m);
+  const hit = urls.get(key);
+  if (hit) {
+    urls.delete(key);
+    urls.set(key, hit);
+    return hit;
+  }
+  const got = await chat.fileOf(conv, m).catch(() => null);
+  if (!got) return undefined;
+  if (!got.mime) return null;
+  if (IMAGE_MIMES.includes(got.mime)) {
+    const size = imageSize(got.bytes);
+    if (!size || !size.w || !size.h || size.w * size.h > IMAGE_MAX_PIXELS) return null;
+  }
+  const u = { href: URL.createObjectURL(new Blob([got.bytes], { type: got.mime })), mime: got.mime, n: got.bytes.length };
+  urls.set(key, u);
+  cached += u.n;
+  for (const [k, v] of urls) {
+    if (cached <= MEDIA_CACHE_MAX || k === key) break;
+    URL.revokeObjectURL(v.href);
+    urls.delete(k);
+    cached -= v.n;
+  }
+  return u;
+}
+
+/** Saves a file's checked bytes (unpacked when it was packed), on a tap. */
+async function saveFile(chat, conv, m) {
+  const got = await chat.fileOf(conv, m).catch(() => null);
+  if (!got) return toast(t('This file arrived damaged and is not shown.'));
+  await deliverExport(new File([got.bytes], m.file.name, { type: 'application/octet-stream' }), { title: m.file.name });
+}
+
+/** The message `m` replies to among `msgs`: the same id, sender and body (chat.messages() gives owner and h). */
+export function quoted(msgs, m) {
+  return m.re ? msgs.find((x) => x.id === m.re && x.owner === m.rf && x.h === m.rh) || null : null;
 }
 
 /** A short line quoting the message replied to (or "a message that is not here"). */
@@ -47,20 +99,20 @@ function oneLine(q) {
     return q.body ? `${kind} · ${plainText(displayText(q.body))}` : kind;
   }
   if (q.poll) return `📊 ${q.poll.q}`;
-  if (q.tip) return `💸 ${t('BEAM sent')}`;
+  if (q.tip) return `💸 ${q.dir === 'out' ? t('BEAM sent') : t('Says they sent a payment')}`;
   return plainText(displayText(q.body));
 }
 
 /** The message replied to, as Telegram shows it: a bar and the author in their colour, one line, a thumbnail. */
 function quote(chat, conv, m, msgs, nameOf) {
-  const q = msgs.find((x) => x.id === m.re);
+  const q = quoted(msgs, m);
   const who = q ? (q.dir === 'out' ? t('You') : nameOf(q.from) || '') : '';
   const hue = q && q.dir === 'in' ? hueOf(who.replace(/^@/, '')) : 'me';
   const thumb = h('span', { class: 'quote-thumb hidden' });
-  if (q && q.file && q.done && IMAGE_MIMES.includes(q.file.mime)) {
-    chat.fileOf(conv, q).then((got) => {
-      if (!got || !got.mime || !IMAGE_MIMES.includes(got.mime)) return;
-      put(thumb, h('img', { src: URL.createObjectURL(new Blob([got.bytes], { type: got.mime })), alt: '' }));
+  if (q && q.file && q.done && !q.file.z && IMAGE_MIMES.includes(q.file.mime)) {
+    mediaOf(chat, conv, q).then((u) => {
+      if (!u || !IMAGE_MIMES.includes(u.mime)) return;
+      put(thumb, h('img', { src: u.href, alt: '' }));
       thumb.classList.remove('hidden');
     }, () => {});
   }
@@ -69,66 +121,67 @@ function quote(chat, conv, m, msgs, nameOf) {
     'div',
     { class: 'quote', 'data-testid': 'chat-quote', 'data-re': m.re, 'data-hue': hue, role: 'button', tabindex: '0' },
     thumb,
-    h('div', { class: 'quote-main' }, who ? h('strong', { text: who }) : null, h('span', { class: 'quote-text' }, icon_, q ? oneLine(q).slice(0, 120) : t('A message that is not here'))),
+    // The reply arrow marks a real reply: a ">" quote written in a message is drawn without it.
+    h('div', { class: 'quote-main' }, h('strong', {}, icon('reply'), who ? ` ${who}` : ''), h('span', { class: 'quote-text' }, icon_, q ? oneLine(q).slice(0, 120) : t('A message that is not here'))),
   );
 }
 
 /** The attachment part of a bubble: photo, voice, file card, poll or BEAM sent. */
-function attachment(chat, conv, m, refresh) {
+function attachment(chat, conv, m, refresh, nameOf) {
   if (m.tip) {
     // The wallet's own name for the asset, and always its id: a token's ticker can be anyone's.
     const aid = m.tip.aid || 0;
     const amount = aid ? `${formatAmount(BigInt(m.tip.amount))} ${wallet.label(aid).unit} · #${aid}` : `${formatAmount(BigInt(m.tip.amount))} BEAM`; // i18n-ignore: an amount, the asset's unit and id
-    return h('div', { class: 'tip', 'data-testid': 'chat-tip' }, icon(m.dir === 'out' ? 'send' : 'receive'), h('strong', { text: amount }), h('span', { class: 's', text: m.dir === 'out' ? t('Sent from your wallet') : t('Check Activity: it arrives there') }));
+    if (m.dir === 'out') {
+      // Mine: what the payment is doing now, read from the wallet (a payment can still fail or be cancelled).
+      const s = h('span', { class: 's', text: t('Sent from your wallet') });
+      if (m.tip.txId) wallet.txStatus(m.tip.txId).then((tx) => tx && (s.textContent = txStatusText(tx)), () => {});
+      return h('div', { class: 'tip', 'data-testid': 'chat-tip' }, icon('send'), h('strong', { text: amount }), s);
+    }
+    // Someone else's word only: a chat message cannot show that money moved. Only Activity can.
+    const forMe = m.tipForMe === true;
+    const said = forMe ? t('They say they sent you this. Not checked: look in Activity.') : t('They say they sent this to {name}.', { name: nameOf(m.tip.to) || t('someone else') });
+    return h('div', { class: `tip claim${forMe ? '' : ' other'}`, 'data-testid': 'chat-tip' }, icon(forMe ? 'receive' : 'send'), h('strong', { text: amount }), h('span', { class: 's', text: said }));
   }
   if (m.poll) return pollView(chat, conv, m, refresh);
   if (!m.file) return null;
   const f = m.file;
   if (m.bad) return h('div', { class: 'file-card bad', 'data-testid': 'chat-file-bad' }, icon('alert'), h('span', { text: t('This file arrived damaged and is not shown.') }));
+  if (m.dropped) return h('div', { class: 'file-card bad', 'data-testid': 'chat-file-bad' }, icon('alert'), h('span', { text: t('Not kept: this chat already holds as many files as it can. Delete some, or ask them to send it again.') }));
   if (!m.done) {
+    // Files are not in chat backups; and pieces that have not come in an hour are not coming.
+    if (m.imported) return h('div', { class: 'file-card bad', 'data-testid': 'chat-file-bad' }, icon('file'), h('span', { text: t('Files are not kept in chat backups.') }));
+    if (Date.now() - m.ts > 3600 * 1000) return h('div', { class: 'file-card bad', 'data-testid': 'chat-file-bad' }, icon('alert'), h('span', { text: t('Some pieces of this file did not arrive. Ask them to send it again.') }));
     return h('div', { class: 'file-card', 'data-testid': 'chat-file-wait' }, h('div', { class: 'spinner small' }), h('span', { text: t('Arriving… {got} of {n}', { got: m.got || 0, n: f.n }) }));
   }
+  const card = () =>
+    h(
+      'button',
+      { class: 'file-card', type: 'button', 'data-testid': 'chat-file', onclick: () => saveFile(chat, conv, m) },
+      icon('file'),
+      h('span', { class: 'main' }, h('div', { class: 't', text: f.name }), h('div', { class: 's', text: `${formatFileSize(f.size)} · ${t('Tap to save')}` })),
+      icon('download'),
+    );
+  // Only a photo or voice message is opened as it comes (and only when its bytes say so); any other file waits
+  // for a tap, so a chat full of files costs nothing to open.
+  if (f.z || !(IMAGE_MIMES.includes(f.mime) || AUDIO_MIMES.includes(f.mime))) return card();
   const holder = h('div', { class: 'media', 'data-testid': 'chat-media' });
-  const key = `${conv}:${f.f}`;
-  (async () => {
-    let url = urls.get(key);
-    let mime = url ? url.mime : null;
-    if (!url) {
-      const got = await chat.fileOf(conv, m).catch(() => null);
-      if (!got) return put(holder, h('span', { class: 'small', text: t('This file arrived damaged and is not shown.') }));
-      mime = got.mime;
-      url = { href: mime ? URL.createObjectURL(new Blob([got.bytes], { type: mime })) : null, mime, bytes: got.bytes };
-      urls.set(key, url);
-    }
-    if (mime && IMAGE_MIMES.includes(mime)) {
-      const img = h('img', { src: url.href, alt: t('Photo'), loading: 'lazy', 'data-testid': 'chat-photo', ...(f.w ? { width: String(f.w), height: String(f.h) } : {}) });
+  mediaOf(chat, conv, m).then((u) => {
+    if (u === undefined) return put(holder, h('span', { class: 'small', text: t('This file arrived damaged and is not shown.') }));
+    if (!u) return put(holder, card());
+    if (IMAGE_MIMES.includes(u.mime)) {
+      const img = h('img', { src: u.href, alt: t('Photo'), loading: 'lazy', 'data-testid': 'chat-photo', ...(f.w ? { width: String(f.w), height: String(f.h) } : {}) });
       img.onclick = () => {
-        photoSheet(url.href, f);
+        photoSheet(chat, conv, m, u.href);
       };
       put(holder, img);
-    } else if (mime && AUDIO_MIMES.includes(mime)) {
-      put(holder, h('audio', { controls: '', preload: 'metadata', src: url.href, 'data-testid': 'chat-voice' }));
-    } else {
-      put(
-        holder,
-        h(
-          'button',
-          { class: 'file-card', type: 'button', 'data-testid': 'chat-file', onclick: () => deliverExport(new File([url.bytes], f.name, { type: 'application/octet-stream' }), { title: f.name }) },
-          icon('file'),
-          h('span', { class: 'main' }, h('div', { class: 't', text: f.name }), h('div', { class: 's', text: `${formatFileSize(url.bytes.length)} · ${t('Tap to save')}` })),
-          icon('download'),
-        ),
-      );
-    }
-  })();
+    } else put(holder, h('audio', { controls: '', preload: 'metadata', src: u.href, 'data-testid': 'chat-voice' }));
+  }, () => {});
   return holder;
 }
 
-function photoSheet(href, f) {
-  openSheet((close) => [h('img', { class: 'photo-full', src: href, alt: t('Photo') }), h('div', { class: 'sheet-actions' }, textButton(t('Save'), async () => {
-    const b = await (await fetch(href)).blob();
-    await deliverExport(new File([b], f.name, { type: b.type }), { title: f.name });
-  }), textButton(t('Close'), close))], { label: t('Photo') });
+function photoSheet(chat, conv, m, href) {
+  openSheet((close) => [h('img', { class: 'photo-full', src: href, alt: t('Photo') }), h('div', { class: 'sheet-actions' }, textButton(t('Save'), () => saveFile(chat, conv, m)), textButton(t('Close'), close))], { label: t('Photo') });
 }
 
 function pollView(chat, conv, m, refresh) {
@@ -139,7 +192,7 @@ function pollView(chat, conv, m, refresh) {
   const choose = async (i) => {
     const next = m.poll.multi ? (mine.has(i) ? [...mine].filter((x) => x !== i) : [...mine, i]) : mine.has(i) ? [] : [i];
     try {
-      await chat.vote(conv, m.id, next);
+      await chat.vote(conv, m, next);
     } catch (e) {
       toast(e.message);
     }
@@ -150,14 +203,17 @@ function pollView(chat, conv, m, refresh) {
     { class: 'poll', 'data-testid': 'chat-poll' },
     h('strong', { class: 'q', text: displayText(m.poll.q) }),
     h('span', { class: 's', text: m.poll.multi ? t('Choose any') : t('Choose one') }),
-    ...m.poll.opts.map((o, i) =>
-      h(
+    ...m.poll.opts.map((o, i) => {
+      const b = h(
         'button',
-        { class: `opt${mine.has(i) ? ' on' : ''}`, type: 'button', 'data-testid': 'chat-poll-opt', 'aria-pressed': String(mine.has(i)), onclick: () => choose(i), style: `--share:${voters ? Math.round((counts[i] / voters) * 100) : 0}%` },
+        { class: `opt${mine.has(i) ? ' on' : ''}`, type: 'button', 'data-testid': 'chat-poll-opt', 'aria-pressed': String(mine.has(i)), onclick: () => choose(i) },
         h('span', { class: 'o', text: displayText(o) }),
         h('span', { class: 'n', text: String(counts[i]) }),
-      ),
-    ),
+      );
+      // through the style object: the page's CSP refuses style="" attributes
+      b.style.setProperty('--share', `${voters ? Math.round((counts[i] / voters) * 100) : 0}%`);
+      return b;
+    }),
     h('span', { class: 's', text: t('Votes: {n}', { n: voters }) }),
   );
 }
@@ -173,7 +229,7 @@ function reactionsRow(chat, conv, m, refresh) {
     { class: 'reacts', 'data-testid': 'chat-reacts' },
     ...[...by].map(([e, ks]) =>
       h('button', { class: `react${ks.includes('me') ? ' mine' : ''}`, type: 'button', onclick: async () => {
-        await chat.react(conv, m.id, ks.includes('me') ? '' : e).catch((x) => toast(x.message));
+        await chat.react(conv, m, ks.includes('me') ? '' : e).catch((x) => toast(x.message));
         refresh();
       } }, `${e}${ks.length > 1 ? ` ${ks.length}` : ''}`), // i18n-ignore: an emoji and a count
     ),
@@ -182,12 +238,12 @@ function reactionsRow(chat, conv, m, refresh) {
 
 /** Everything a message carries beyond its text, in bubble order: [quote, attachment, reactions]. */
 export function richParts(chat, conv, m, msgs, { nameOf = () => null, refresh = () => {} } = {}) {
-  return { quote: m.re ? quote(chat, conv, m, msgs, nameOf) : null, media: attachment(chat, conv, m, refresh), reacts: reactionsRow(chat, conv, m, refresh) };
+  return { quote: m.re ? quote(chat, conv, m, msgs, nameOf) : null, media: attachment(chat, conv, m, refresh, nameOf), reacts: reactionsRow(chat, conv, m, refresh) };
 }
 
 /** A key that changes whenever what a bubble shows changes (so a cached bubble is drawn again). */
 export function richKey(m) {
-  return [m.re || '', m.got || 0, m.done ? 1 : 0, m.bad ? 1 : 0, JSON.stringify(m.reacts || {}), JSON.stringify(m.votes || {})].join(':');
+  return [m.re || '', m.got || 0, m.done ? 1 : 0, m.bad ? 1 : 0, m.dropped ? 1 : 0, JSON.stringify(m.reacts || {}), JSON.stringify(m.votes || {})].join(':');
 }
 
 /** The menu on a message (long press or right click): react, reply, copy. */
@@ -199,7 +255,7 @@ export function messageMenu(chat, conv, m, { onReply, refresh, app = null }) {
       ...QUICK_REACTIONS.map((e) => {
         const b = h('button', { class: `react-big${app && favReaction(app) === e ? ' fav' : ''}`, type: 'button', 'data-testid': 'chat-react-pick', 'aria-label': e, onclick: async () => {
           close();
-          await chat.react(conv, m.id, (m.reacts || {}).me === e ? '' : e).catch((x) => toast(x.message));
+          await chat.react(conv, m, (m.reacts || {}).me === e ? '' : e).catch((x) => toast(x.message));
           refresh();
         } }, e);
         // Long press (or right click) on a reaction: it becomes this wallet's double-tap reaction.
@@ -281,7 +337,7 @@ async function sendPicked(chat, conv, file, asPhoto, reply, done) {
   }
   done();
   try {
-    await chat.post(conv, { file: payload, re: reply ? reply.id : undefined, onProgress: () => {} });
+    await chat.post(conv, { file: payload, re: reply || undefined, onProgress: () => {} });
   } catch (e) {
     if (e && e.code !== 'sendFailed') toast(e.message);
   }
@@ -290,13 +346,14 @@ async function sendPicked(chat, conv, file, asPhoto, reply, done) {
 /** The 📎 button: photo, file, poll, and in a chat with one person, Send BEAM. */
 export function attachButton(app, chat, conv, { getReply, clearReply, refresh, person = null }) {
   const pick = (accept, asPhoto) => {
-    const input = h('input', { type: 'file', ...(accept ? { accept } : {}), style: 'display:none' });
+    const input = h('input', { type: 'file', class: 'hidden', ...(accept ? { accept } : {}) });
     document.body.appendChild(input);
     input.addEventListener('change', () => {
       const f = input.files && input.files[0];
       input.remove();
       if (f) sendPicked(chat, conv, f, asPhoto, getReply(), () => (clearReply(), refresh()));
     }, { once: true });
+    input.addEventListener('cancel', () => input.remove(), { once: true });
     input.click();
   };
   return h('button', { class: 'icon-btn chat-attach', type: 'button', 'aria-label': t('Attach'), 'data-testid': 'chat-attach', onclick: () =>
@@ -309,7 +366,7 @@ export function attachButton(app, chat, conv, { getReply, clearReply, refresh, p
         'div',
         { class: 'card list chat-menu' },
         h('button', { class: 'row', type: 'button', 'data-testid': 'chat-attach-photo', onclick: () => (pick('image/*', true), close()) }, icon('image'), h('span', { class: 'main' }, h('div', { class: 't', text: t('Photo') }), h('div', { class: 's', text: t('Made smaller before it goes; where it was taken is removed.') }))),
-        h('button', { class: 'row', type: 'button', 'data-testid': 'chat-attach-file', onclick: () => (pick('', false), close()) }, icon('file'), h('span', { class: 'main' }, h('div', { class: 't', text: t('File') }), h('div', { class: 's', text: t('Compressed when that helps.') }))),
+        h('button', { class: 'row', type: 'button', 'data-testid': 'chat-attach-file', onclick: () => (pick('', false), close()) }, icon('file'), h('span', { class: 'main' }, h('div', { class: 't', text: t('File') }), h('div', { class: 's', text: t('Sent as it is (compressed when that helps), with everything the file holds: for a photo, where it was taken.') }))),
         h('button', { class: 'row', type: 'button', 'data-testid': 'chat-attach-poll', onclick: () => (close(), pollSheet(chat, conv, refresh)) }, icon('poll'), h('span', { class: 'main', text: t('Poll') })),
         who ? h('button', { class: 'row', type: 'button', 'data-testid': 'chat-attach-tip', onclick: () => {
           close();
@@ -356,10 +413,18 @@ function pollSheet(chat, conv, refresh) {
   }, { label: t('New poll') });
 }
 
+let recording = null; // the recording in progress: {cancel()}
+
+/** Stops a recording in progress and throws it away (the wallet locked, another opened, the page hidden). */
+export function stopRecording() {
+  if (recording) recording.cancel();
+}
+
 /** The 🎤 button: hold-free: tap to record, tap again to send (or × to throw away). */
 export function voiceButton(chat, conv, { getReply, clearReply, refresh, slot }) {
   const btn = h('button', { class: 'chat-send chat-mic', type: 'button', 'aria-label': t('Voice message'), 'data-testid': 'chat-mic' }, icon('mic'));
   btn.onclick = async () => {
+    if (recording) return;
     let rec;
     try {
       rec = await recordVoice();
@@ -368,11 +433,23 @@ export function voiceButton(chat, conv, { getReply, clearReply, refresh, slot })
     }
     const t0 = Date.now();
     const clock = h('span', { class: 'rec-time', text: '0:00' });
+    // Nothing is ever sent without a tap on Send: at the limit the recording stops and waits. Leaving the chat,
+    // hiding the page or locking the wallet throws it away.
+    let stopped = null;
     const timer = setInterval(() => {
+      if (!slot.isConnected || document.hidden) return finish(false);
+      if (stopped) return;
       const s = Math.floor((Date.now() - t0) / 1000);
       clock.textContent = `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
-      if (s >= VOICE_MAX_SECONDS) finish(true);
+      if (s >= VOICE_MAX_SECONDS) {
+        stopped = rec.stop();
+        bar.classList.add('stopped');
+        clock.textContent = t('{time}: the most a voice message can be. Send it?', { time: `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}` });
+      }
     }, 500);
+    const onHide = () => document.hidden && finish(false);
+    document.addEventListener('visibilitychange', onHide);
+    recording = { cancel: () => finish(false) };
     const bar = h('div', { class: 'chat-recording', 'data-testid': 'chat-recording' }, h('span', { class: 'rec-dot' }), clock, h('button', { class: 'btn btn-text', type: 'button', onclick: () => finish(false) }, t('Cancel')), h('button', { class: 'chat-send', type: 'button', 'aria-label': t('Send'), 'data-testid': 'chat-rec-send', onclick: () => finish(true) }, icon('plane')));
     const before = [...slot.childNodes];
     put(slot, bar);
@@ -380,15 +457,17 @@ export function voiceButton(chat, conv, { getReply, clearReply, refresh, slot })
     async function finish(send) {
       if (ended) return;
       ended = true;
+      recording = null;
       clearInterval(timer);
-      put(slot, ...before);
+      document.removeEventListener('visibilitychange', onHide);
+      if (slot.isConnected) put(slot, ...before);
       if (!send) return rec.cancel();
-      const v = await rec.stop();
+      const v = await (stopped || rec.stop());
       if (!v.bytes.length) return;
       const reply = getReply();
       clearReply();
       try {
-        await chat.post(conv, { file: { bytes: v.bytes, name: 'voice', mime: v.mime, dur: v.dur }, re: reply ? reply.id : undefined });
+        await chat.post(conv, { file: { bytes: v.bytes, name: 'voice', mime: v.mime, dur: v.dur }, re: reply || undefined });
       } catch (e) {
         if (e && e.code !== 'sendFailed') toast(e.message);
       }
@@ -522,7 +601,10 @@ function linkTo(href) {
     return href;
   }
   if (url.protocol !== 'https:') return href;
-  const a = h('a', { href: url.href, rel: 'noopener noreferrer nofollow', target: '_blank', 'data-testid': 'chat-link', text: href });
+  // No href: every way of opening it (a click, a middle click, a modified click, Enter) goes through the sheet.
+  const a = h('a', { class: 'chat-link', role: 'link', tabindex: '0', 'data-testid': 'chat-link', text: href });
+  a.addEventListener('auxclick', (e) => e.preventDefault());
+  a.addEventListener('keydown', (e) => e.key === 'Enter' && (e.preventDefault(), a.click()));
   a.addEventListener('click', (e) => {
     e.preventDefault();
     e.stopPropagation();
@@ -660,7 +742,9 @@ export function composerKeys(box, { getReply, setReply, lastMessage, onChange })
   ); // i18n-ignore: the letters and marks of the buttons are the formatting itself
   const sync = () => bar.classList.toggle('hidden', !(document.activeElement === box && box.selectionEnd > box.selectionStart));
   for (const ev of ['select', 'keyup', 'mouseup', 'touchend', 'input', 'blur', 'focus']) box.addEventListener(ev, () => setTimeout(sync, 0));
-  document.addEventListener('selectionchange', () => document.activeElement === box && sync());
+  // Removed once the chat is gone, so a closed chat is not kept in memory by this listener.
+  const onSel = () => (box.isConnected ? document.activeElement === box && sync() : document.removeEventListener('selectionchange', onSel));
+  document.addEventListener('selectionchange', onSel);
   return bar;
 }
 
@@ -670,7 +754,7 @@ export function doubleTapReact(el, chat, conv, m, refresh, app = null) {
     if (e.target.closest('a, button, audio, img, .poll')) return;
     e.preventDefault();
     const fav = favReaction(app);
-    await chat.react(conv, m.id, (m.reacts || {}).me === fav ? '' : fav).catch((x) => toast(x.message));
+    await chat.react(conv, m, (m.reacts || {}).me === fav ? '' : fav).catch((x) => toast(x.message));
     refresh();
   });
 }
@@ -708,6 +792,6 @@ export function parseTip(text) {
 export function startTip(app, conv, person, amount, aid = 0, re = null) {
   const addr = String(person.addr).replace(/^0+(?=.)/, '');
   app.sendDraft = { address: addr, amount, assetId: aid, note: '' };
-  app.chatTip = { conv, addr, aid, ...(re ? { re } : {}) };
+  app.chatTip = { conv, addr, aid, to: person.pk, ...(re ? { re } : {}) };
   app.go('send');
 }

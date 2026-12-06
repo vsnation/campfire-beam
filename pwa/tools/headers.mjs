@@ -59,6 +59,8 @@ export const CSP = [
   "worker-src 'self'",
   `connect-src 'self' ${NODES.map((n) => `wss://${n}`).join(' ')} ${DAPP_PACKAGE_SOURCE} ${ethConnectSources().join(' ')} ${buyConnectSources().join(' ')} ${intentsConnectSources().join(' ')} ${recoveryConnectSources().join(' ')}`,
   "img-src 'self' data: blob:",
+  // Voice messages play from blob: URLs of their own checked bytes (screens/chat_rich_ui.js); nothing else.
+  "media-src 'self' blob:",
   "style-src 'self'",
   "font-src 'self'",
   "manifest-src 'self'",

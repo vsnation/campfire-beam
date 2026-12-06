@@ -30,7 +30,7 @@ export const WALLET_KEYS = Object.freeze(['eth', 'eth-outbox', 'bridge', 'buybea
 export const WALLET_KEY_PREFIXES = Object.freeze(['dapp-file:']);
 /** Preferences that belong to one wallet: dApp permissions, the backup reminder, "my node has this wallet's owner key",
  * the reaction a double tap sends in Messages. */
-export const WALLET_PREF_KEYS = Object.freeze(['dapps', 'backupPromptSnoozedUntil', 'ownNodeKey', 'chatFavReaction']);
+export const WALLET_PREF_KEYS = Object.freeze(['dapps', 'backupPromptSnoozedUntil', 'ownNodeKey', 'chatFavReaction', 'chatHiddenInvites']);
 /**
  * The app's own keys, the same whichever wallet is open: 'prefs' (node, auto-lock, Ethereum server
  * and history, bridge prices, the Home Screen tip, the wallet last opened), 'wallet' (the first

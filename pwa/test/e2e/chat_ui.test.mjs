@@ -42,15 +42,18 @@ test('a conversation: formatting, quotes, reactions, a poll; swipe to reply; the
   // seed: 30 messages (so the page scrolls), with formatting, a reply, reactions and a poll
   await page.evaluate(async (peer) => {
     const { openedChatVault } = await import('./lib/chat_vault.js');
+    const { bodyHash } = await import('./lib/chat.js');
     const v = openedChatVault();
+    const firstBody = 'This is **bold**, _italic_, ~~gone~~ and `code`. See https://beam.mw/downloads.';
+    const rh = await bodyHash(firstBody);
     const id = (n) => n.toString(16).padStart(32, '0');
     const t0 = Date.now() - 3600000;
     await v.change(async (tx) => {
       const c = await tx.conv(peer);
       for (let i = 0; i < 26; i++) c.msgs.push({ id: id(i + 1), dir: i % 2 ? 'out' : 'in', ts: t0 + i * 60000, body: `Message number ${i + 1}`, ...(i % 2 ? { state: 'delivered' } : {}) });
-      c.msgs.push({ id: id(100), dir: 'in', ts: t0 + 30 * 60000, body: 'This is **bold**, _italic_, ~~gone~~ and `code`. See https://beam.mw/downloads.' });
+      c.msgs.push({ id: id(100), dir: 'in', ts: t0 + 30 * 60000, body: firstBody });
       c.msgs.push({ id: id(104), dir: 'in', ts: t0 + 30 * 60000 + 1, body: '> What the docs say\n> on two lines\nAnd **bold _with italic_** plus a ||secret||\n```js\nconst x = 1;\nconsole.log(x);\n```' });
-      c.msgs.push({ id: id(101), dir: 'out', ts: t0 + 31 * 60000, body: 'Answering that', state: 'sent', re: id(100), reacts: { [peer]: '❤️' } });
+      c.msgs.push({ id: id(101), dir: 'out', ts: t0 + 31 * 60000, body: 'Answering that', state: 'sent', re: id(100), rh, rf: peer, reacts: { [peer]: '❤️' } });
       c.msgs.push({ id: id(102), dir: 'in', ts: t0 + 32 * 60000, body: '', poll: { q: 'Lunch at noon?', opts: ['Yes', 'No'], multi: false }, votes: { [peer]: [0] } });
       c.msgs.push({ id: id(103), dir: 'in', ts: t0 + 33 * 60000, body: '', file: { f: id(9), name: 'p.jpg', mime: 'image/jpeg', size: 30000, sha: 'ab'.repeat(32), n: 2 }, got: 1 });
       tx.index.convs[peer] = { name: 'carol', display: '', lastTs: t0 + 33 * 60000, lastText: 'Photo', lastDir: 'in', unread: 0 };
@@ -68,6 +71,12 @@ test('a conversation: formatting, quotes, reactions, a poll; swipe to reply; the
   assert.equal(await page.locator(tid('chat-quote')).count(), 1);
   assert.doesNotMatch(await page.textContent(tid('chat-quote')), /\*\*|~~|`/, 'a quote shows text, not formatting marks');
   assert.match(await page.textContent(tid('chat-reacts')), /❤️/);
+  // Under the production CSP (no style="" attributes): the poll bar's share is set through the style object.
+  assert.equal((await page.$eval(tid('chat-poll-opt'), (el) => getComputedStyle(el).getPropertyValue('--share'))).trim(), '100%');
+  // A link has no href: a middle or modified click cannot open it past the confirm sheet.
+  assert.equal(await page.$eval(tid('chat-link'), (el) => el.getAttribute('href')), null);
+  // A real reply carries the reply arrow, which a "> quote" written in a message does not.
+  assert.equal(await page.$$eval(`${tid('chat-quote')} svg`, (els) => els.length > 0), true);
   assert.match(await page.textContent(tid('chat-poll')), /Lunch at noon\?.*Votes: 1/s);
   assert.match(await page.textContent(tid('chat-file-wait')), /1 of 2/);
   // Telegram's blocks: a quote block, nesting, a spoiler (hidden until tapped), a code block with its language

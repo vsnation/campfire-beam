@@ -295,6 +295,8 @@ export function groupNameProblem(name) {
   if (P.displayText(name) !== name) return 'chars';
   // eslint-disable-next-line no-control-regex
   if (/[\u0000-\u001f\u007f]/.test(name)) return 'chars';
+  // "@bob" would read as a person in the list
+  if (/^\s*@/.test(name)) return 'chars';
   return null;
 }
 
@@ -401,7 +403,23 @@ function consentMatches(getBuilt) {
  *   vault()                             -> this wallet's ChatVault
  *   now()                               ms
  */
-export function createChat(deps) {
+export function createChat(deps0) {
+  // Once its wallet locks or another opens (forgetChat), this service does nothing more: a step that was still
+  // running (a photo being made smaller, a recording) cannot write into the next wallet's chats.
+  const closed = () => {
+    if (svc.closed) throw new ChatError('locked', t('The wallet is locked.'));
+  };
+  const deps = {
+    ...deps0,
+    vault: async () => {
+      closed();
+      return deps0.vault();
+    },
+    call: async (...a) => {
+      closed();
+      return deps0.call(...a);
+    },
+  };
   const now = deps.now || (() => Date.now());
   const ackBudget = { at: -Infinity, left: 0 };
   /** One delivery note from the shared budget, or false when this window's notes are spent. */
@@ -773,8 +791,19 @@ export function createChat(deps) {
       return Boolean((await (await deps.vault()).index()).blocked[pk]);
     },
 
+    /**
+     * A conversation's messages, each with `owner` (its sender's key) and `h` (its body's hash), which is what
+     * replies name; a tip says `tipForMe` when it names this wallet.
+     */
     async messages(pk) {
-      return (await deps.vault()).messages(pk);
+      const list = await (await deps.vault()).messages(pk);
+      const m = await me().catch(() => null);
+      for (const x of list) {
+        x.owner = m ? ownerKey(pk, x, m.pk) : null;
+        if (!x.h) x.h = await hashOf(x);
+        if (x.tip) x.tipForMe = Boolean(m && x.tip.to === m.pk);
+      }
+      return list;
     },
 
     /** The chat was opened: no longer unread, and the messages in it not yet answered get their delivery notes. */
@@ -899,11 +928,14 @@ export function createChat(deps) {
 
     /**
      * Posts to a conversation (a person's key, or "g" + group id): text with any of a reply, a file
-     * ({bytes, name, mime, w, h, dur}), a poll ({q, opts, multi}) or a tip ({amount, txId}). A file goes as a
+     * ({bytes, name, mime, w, h, dur}), a poll ({q, opts, multi}) or a tip ({amount, aid, to, txId}); `re` is a
+     * target from targetOf() (the message answered: id, sender, hash of its body). A file goes as a
      * header and then its pieces, each signed; onProgress(sent, total). Resolves with {id, state}.
      */
     async post(conv, { text = '', re, file, poll, tip, id = P.newMsgId(), onProgress = () => {} } = {}) {
       const m = await me();
+      // A reply may be given as the message itself: named here by id, sender and body.
+      if (re && !re.rh) re = await this.targetOf(conv, re);
       if (!m.profile) throw new ChatError('noName', t('Choose your @name first: messages are signed with it.'));
       const group = P.isGroupTo(conv);
       let targets;
@@ -926,9 +958,9 @@ export function createChat(deps) {
       }
       const content = {};
       if (text) content.t = text;
-      if (re) content.re = re;
+      if (re) Object.assign(content, { re: re.re, rh: re.rh, rf: re.rf });
       if (poll) content.poll = poll;
-      if (tip) content.tip = { amount: String(tip.amount), aid: Number(tip.aid) || 0 };
+      if (tip) content.tip = { amount: String(tip.amount), aid: Number(tip.aid) || 0, to: tip.to || (group ? null : conv) };
       let parts = null;
       if (file) {
         if (!(file.bytes instanceof Uint8Array) || !file.bytes.length || file.bytes.length > FILE_MAX_BYTES) throw new ChatError('tooLong', t('This file is too big to send (1 MB at most).'));
@@ -945,7 +977,7 @@ export function createChat(deps) {
       const d = P.draft({ cid: CHAT_CID, k: 'rich', from: m.pk, to: conv, body, ts, id });
       const vault = await deps.vault();
       if (parts) await vault.putParts(conv, 'me', content.file.f, parts);
-      const mine = { id, dir: 'out', ts, body: text, state: 'sending', ...(re ? { re } : {}), ...(poll ? { poll: content.poll, votes: {} } : {}), ...(tip ? { tip: { amount: String(tip.amount), aid: Number(tip.aid) || 0, ...(tip.txId ? { txId: tip.txId } : {}) } } : {}), ...(content.file ? { file: content.file, got: content.file.n, done: true } : {}) };
+      const mine = { id, dir: 'out', ts, body: text, state: 'sending', h: await bodyHash(body), ...(re ? { re: re.re, rh: re.rh, rf: re.rf } : {}), ...(poll ? { poll: content.poll, votes: {} } : {}), ...(tip ? { tip: { ...content.tip, ...(tip.txId ? { txId: tip.txId } : {}) } } : {}), ...(content.file ? { file: content.file, got: content.file.n, done: true } : {}) };
       await vault.change(async (tx) => {
         const c = await tx.conv(conv);
         if (!c.msgs.some((x) => x.dir === 'out' && x.id === id)) c.msgs.push(mine);
@@ -985,24 +1017,39 @@ export function createChat(deps) {
       return { id, state };
     },
 
-    /** A reaction (an emoji, or '' to take it back) on message `re` in a conversation; also kept here. */
-    async react(conv, re, emoji) {
-      return this.mark(conv, re, 'react', { re, e: emoji });
+    /**
+     * What names message `msg` of conversation `conv` for a reply, reaction or vote: {re, rh, rf} (its id, a
+     * hash of the body its sender signed, the sender's key), or null when this message cannot be named.
+     */
+    async targetOf(conv, msg) {
+      const m = await me();
+      const rh = await hashOf(msg);
+      const rf = ownerKey(conv, msg, m.pk);
+      return rh && rf ? { re: msg.id, rh, rf } : null;
     },
 
-    /** A vote in poll `re`: the chosen option indexes (none takes the vote back). */
-    async vote(conv, re, options) {
-      return this.mark(conv, re, 'vote', { re, o: [...options].sort((a, b) => a - b) });
+    /** A reaction (an emoji, or '' to take it back) on message `msg` in a conversation; also kept here. */
+    async react(conv, msg, emoji) {
+      const tg = await this.targetOf(conv, msg);
+      if (!tg) return;
+      return this.mark(conv, tg, 'react', { ...tg, e: emoji });
     },
 
-    async mark(conv, re, k, content) {
+    /** A vote in poll `msg`: the chosen option indexes (none takes the vote back). */
+    async vote(conv, msg, options) {
+      const tg = await this.targetOf(conv, msg);
+      if (!tg) return;
+      return this.mark(conv, tg, 'vote', { ...tg, o: [...options].sort((a, b) => a - b) });
+    },
+
+    async mark(conv, tg, k, content) {
       const m = await me();
       if (!m.profile) throw new ChatError('noName', t('Choose your @name first: messages are signed with it.'));
       const body = JSON.stringify(content);
       if (!parseBody(k, body)) throw new ChatError('unexpected', t('Something went wrong.'));
       const vault = await deps.vault();
       await vault.change(async (tx) => {
-        const x = (await tx.conv(conv)).msgs.find((y) => y.id === re);
+        const x = await findTarget((await tx.conv(conv)).msgs, conv, tg, m.pk);
         if (!x) return;
         if (k === 'react') {
           x.reacts = { ...(x.reacts || {}) };
@@ -1065,7 +1112,7 @@ export function createChat(deps) {
         if (old) {
           old.state = 'sending';
           old.ts = ts;
-        } else c.msgs.push({ id, dir: 'out', ts, body, state: 'sending' });
+        } else c.msgs.push({ id, dir: 'out', ts, body, state: 'sending', h: await bodyHash(body) });
         const cur = tx.index.convs[key] || { unread: 0 };
         tx.index.convs[key] = { ...cur, name: view.group.name, display: '', lastTs: ts, lastText: plainText(body).slice(0, 200), lastDir: 'out' };
       }, ts);
@@ -1116,7 +1163,7 @@ export function createChat(deps) {
         if (old) {
           old.state = 'sending';
           old.ts = ts;
-        } else c.msgs.push({ id, dir: 'out', ts, body, state: 'sending' });
+        } else c.msgs.push({ id, dir: 'out', ts, body, state: 'sending', h: await bodyHash(body) });
         const cur = tx.index.convs[pk] || { unread: 0 };
         tx.index.convs[pk] = { ...cur, name: peer.name, display: peer.display, lastTs: ts, lastText: plainText(body).slice(0, 200), lastDir: 'out' };
       }, ts);
@@ -1183,21 +1230,9 @@ export function createChat(deps) {
         }
         const msg = pc.msg;
         let peer = names.get(msg.from);
-        if (P.isGroupTo(msg.to)) {
-          // A group message: accepted only from a key that is a member of that group now, while this wallet is
-          // one too, both read from the contract (at most every LIST_REFRESH_MS per group, with the same "stored
-          // before the list was read" rule as names below).
-          const gate = await groupGate(msg.to.slice(1), msg.from, m.pk, id, fetchedMax);
-          if (gate === 'stop') {
-            stopped = true;
-            break;
-          }
-          if (gate === null) {
-            lastId = id;
-            continue;
-          }
-          peer = { name: gate.name, display: '', group: gate.group };
-        } else if (!peer && id > covered) {
+        // Every sender holds a name, in a group too: a made-up key never makes this wallet ask the contract about
+        // a group (that comes after the name and the signature are checked).
+        if (!peer && id > covered) {
           // A key not in the list, on a row that may have arrived after the list was read: its sender may have
           // got a name since. The list is read again at most every LIST_REFRESH_MS; until then this read stops
           // here and the next goes on (a new contact's first message waits at most that long). Message ids
@@ -1238,8 +1273,26 @@ export function createChat(deps) {
           }
           ok = false;
         }
+        if (ok !== true) {
+          lastId = id;
+          continue;
+        }
+        if (P.isGroupTo(msg.to)) {
+          // A group message: accepted only from a key that is a member of that group now, while this wallet is
+          // one too, both read from the contract (at most every LIST_REFRESH_MS per group, with the same "stored
+          // before the list was read" rule as names above).
+          const gate = await groupGate(msg.to.slice(1), msg.from, m.pk, id, fetchedMax);
+          if (gate === 'stop') {
+            stopped = true;
+            break;
+          }
+          if (gate === null) {
+            lastId = id;
+            continue;
+          }
+          peer = { name: gate.name, display: '', group: gate.group };
+        }
         lastId = id;
-        if (ok !== true) continue;
         accepted.push({ msg, peer });
       }
       const added = [];
@@ -1268,11 +1321,16 @@ export function createChat(deps) {
               // A piece is kept only for a header already here, from the same sender, within its count: no message
               // can make this wallet store pieces of a file nobody announced.
               const head = c.msgs.find((y) => y.dir === 'in' && y.file && y.file.f === body.f && (group ? y.from === msg.from : true));
-              if (head && !head.done && !head.bad && body.i < head.file.n) await storePart(vault, key, msg.from, body, head);
+              if (head && !head.done && !head.bad && !head.dropped && body.i < head.file.n) await storePart(vault, key, msg.from, body, head);
               continue;
             }
-            const target = c.msgs.find((y) => y.id === body.re);
+            // The message named by id, sender and body hash: a reaction to one text never lands on another.
+            const target = await findTarget(c.msgs, key, body, m.pk);
             if (!target) continue;
+            // Only someone's newest reaction or vote counts: an older one arriving late (or replayed) changes nothing.
+            const mk = `${msg.k === 'react' ? 'r' : 'v'}:${msg.from}`;
+            if (target.mts && target.mts[mk] >= msg.ts) continue;
+            target.mts = { ...(target.mts || {}), [mk]: msg.ts };
             if (msg.k === 'react') {
               target.reacts = { ...(target.reacts || {}) };
               if (body.e) target.reacts[msg.from] = body.e;
@@ -1286,13 +1344,17 @@ export function createChat(deps) {
           // Already here (brought in from a chats file, which adds nothing to the seen set): not shown twice.
           if (c.msgs.some((y) => y.dir === 'in' && y.id === msg.id && (!group || y.from === msg.from))) continue;
           const rich = msg.k === 'rich' ? body : { t: msg.body };
-          const stored = { id: msg.id, dir: 'in', ts, body: rich.t || '', ...(group ? { from: msg.from } : {}) };
-          if (rich.re) stored.re = rich.re;
+          const stored = { id: msg.id, dir: 'in', ts, body: rich.t || '', h: await bodyHash(msg.body), ...(group ? { from: msg.from } : {}) };
+          if (rich.re) Object.assign(stored, { re: rich.re, rh: rich.rh, rf: rich.rf });
           if (rich.poll) Object.assign(stored, { poll: rich.poll, votes: {} });
           if (rich.tip) stored.tip = rich.tip;
           if (rich.file) {
             stored.file = rich.file;
             stored.got = 0;
+            // A chat keeps at most CONV_FILES_MAX bytes of files from others: past that a file is announced but
+            // its pieces are not stored (nobody can fill this device by sending files).
+            const held = c.msgs.reduce((s, y) => s + (y.dir === 'in' && y.file && !y.bad && !y.dropped ? y.file.size : 0), 0);
+            if (held + rich.file.size > CONV_FILES_MAX) stored.dropped = true;
           }
           // Kept in the order they arrived: a sender's clock cannot move a message above what was said before.
           // Delivery notes go out at once only where this wallet has written too (not in groups: a note from
@@ -1361,6 +1423,33 @@ async function storePart(vault, conv, owner, part, head) {
   }
 }
 
+/** The most bytes of files from others one chat keeps (a whole group's photos for a long while). */
+export const CONV_FILES_MAX = 64 * 1024 * 1024;
+
+/** A body's hash as a reply, reaction or vote names it: the first 16 bytes of SHA-256 of its UTF-8, in hex. */
+export async function bodyHash(body) {
+  return (await sha256Bytes(new TextEncoder().encode(String(body)))).slice(0, 32);
+}
+
+/** A stored message's body hash (kept since it arrived; a plain text message's can be worked out again). */
+async function hashOf(x) {
+  if (!x) return null;
+  if (x.h) return x.h;
+  return x.file || x.poll || x.tip || x.re ? null : bodyHash(x.body);
+}
+
+/** Whose message this is: my key for mine, the sender's in a group, the other person's in a chat. */
+function ownerKey(conv, x, myPk) {
+  return x.dir === 'out' ? myPk : P.isGroupTo(conv) ? x.from || null : conv;
+}
+
+/** The message a target ({re, rh, rf}) names in `msgs`: same id, same sender, same body. */
+export async function findTarget(msgs, conv, tg, myPk) {
+  if (!tg || !tg.re) return null;
+  for (const x of msgs) if (x.id === tg.re && ownerKey(conv, x, myPk) === tg.rf && (await hashOf(x)) === tg.rh) return x;
+  return null;
+}
+
 /** One line for the list: what a message is, never a file's bytes. */
 export function previewOf(m) {
   if (m.file) {
@@ -1368,7 +1457,7 @@ export function previewOf(m) {
     return m.body ? `${kind} · ${m.body}` : kind;
   }
   if (m.poll) return `📊 ${m.poll.q}`;
-  if (m.tip) return `💸 ${m.tip.aid ? t('Tokens sent') : t('BEAM sent')}`;
+  if (m.tip) return `💸 ${m.dir === 'out' ? (m.tip.aid ? t('Tokens sent') : t('BEAM sent')) : t('Says they sent a payment')}`;
   return plainText(m.body);
 }
 
@@ -1446,6 +1535,7 @@ let live = null;
 
 /** Called when the wallet locks: the people looked up and this wallet's key leave memory with it. */
 export function forgetChat() {
+  if (live) live.svc.closed = true;
   live = null;
 }
 

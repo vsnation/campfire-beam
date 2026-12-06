@@ -145,6 +145,10 @@ export const app = {
   nav: navHistory(),
 
   runLockHooks() {
+    // A payment being filled in (an address, an amount, a chat tip) belongs to the wallet that was open: the
+    // next one starts with an empty Send screen.
+    this.sendDraft = null;
+    this.chatTip = null;
     for (const f of this.lockHooks) {
       try {
         f();

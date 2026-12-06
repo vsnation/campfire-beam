@@ -3,10 +3,14 @@
 // Kinds (lib/chat_proto.js) and their bodies:
 //   dm, gm    plain text (to a person, to a group)
 //   ack       a delivery note: the id of the message it answers
-//   rich      JSON: {t?: text, re?: id replied to, file?: header, poll?: {q, opts, multi}, tip?: {amount}}
+//   rich      JSON: {t?: text, re?: id replied to, rh?, rf?, file?: header, poll?: {q, opts, multi},
+//             tip?: {amount, aid, to}}
+//   A reply, reaction or vote names its target three ways: its id (re), its sender's key (rf) and a hash of the
+//   exact body that sender sent (rh). The receiver honours it only when all three match a message it holds, so
+//   nobody can send different texts under one id and make an answer to one look like an answer to another.
 //   part      JSON: {f: file id, i: index, d: base64 bytes}: one piece of a file announced by a `rich` header
-//   react     JSON: {re: id, e: emoji, or '' to take it back}
-//   vote      JSON: {re: poll id, o: [option indexes]}
+//   react     JSON: {re, rh, rf, e: emoji, or '' to take it back}
+//   vote      JSON: {re, rh, rf, o: [option indexes]}
 //
 // A body is the sender's own text: everything here is checked before it is stored or shown, and anything that
 // does not fit is refused as a whole. A file is shown only when every piece has arrived, from the same sender,
@@ -20,6 +24,18 @@ const ID_RE = /^[0-9a-f]{32}$/;
 const SHA_RE = /^[0-9a-f]{64}$/;
 const B64_RE = /^[A-Za-z0-9+/]+={0,2}$/;
 const DIGITS_RE = /^[1-9][0-9]{0,17}$/;
+const KEY_RE = /^[0-9a-f]{64}0[01]$/;
+const RH_RE = /^[0-9a-f]{32}$/;
+// Characters that change how text around them reads (direction overrides and isolates, zero-width marks).
+const TRICKY_RE = /[\u200b-\u200f\u202a-\u202e\u2060-\u2069\ufeff]/g;
+/** Text with direction-changing and invisible marks removed (a file named invoice‮fdp.exe reads as what it is). */
+export const untricked = (s) => String(s).replace(TRICKY_RE, '');
+
+/** A target: {re, rh, rf} all well-formed, or null. */
+export function cleanTarget(x) {
+  if (!x || typeof x.re !== 'string' || !ID_RE.test(x.re) || typeof x.rh !== 'string' || !RH_RE.test(x.rh) || typeof x.rf !== 'string' || !KEY_RE.test(x.rf)) return null;
+  return { re: x.re, rh: x.rh, rf: x.rf };
+}
 
 /** One piece of a file: 18,000 bytes, about 24 KB as base64, so a stored message stays under the engine's 32 KB. */
 export const PART_BYTES = 18000;
@@ -49,7 +65,7 @@ export function cleanFile(f) {
   const sha = typeof f.sha === 'string' && SHA_RE.test(f.sha) ? f.sha : null;
   const n = nat(f.n, FILE_MAX_PARTS);
   if (!id || name == null || !mime || !size || !sha || !n || n !== Math.ceil(size / PART_BYTES)) return null;
-  const out = { f: id, name: name.replace(/[/\\\u0000-\u001f]/g, '_') || 'file', mime, size, sha, n };
+  const out = { f: id, name: untricked(name).replace(/[/\\\u0000-\u001f]/g, '_') || 'file', mime, size, sha, n };
   for (const k of ['w', 'h', 'dur']) if (f[k] !== undefined && nat(f[k], 100000) != null) out[k] = f[k];
   // gzip-packed (lib/chat_media.js packFile): size and sha are of the packed bytes, unpacked on arrival.
   if (f.z !== undefined) {
@@ -65,7 +81,7 @@ export function cleanPoll(p) {
   if (!q || !q.trim() || !Array.isArray(p.opts) || p.opts.length < 2 || p.opts.length > POLL_OPTIONS_MAX) return null;
   const opts = p.opts.map((o) => str(o, POLL_OPTION_MAX));
   if (opts.some((o) => !o || !o.trim())) return null;
-  return { q, opts, multi: p.multi === true };
+  return { q: untricked(q), opts: opts.map(untricked), multi: p.multi === true };
 }
 
 /** A `rich` body, checked: {t, re, file, poll, tip} with at least one part, or null. */
@@ -78,16 +94,17 @@ export function parseRich(body) {
   }
   if (!x || typeof x !== 'object' || Array.isArray(x)) return null;
   const keys = Object.keys(x);
-  if (keys.some((k) => !['t', 're', 'file', 'poll', 'tip'].includes(k))) return null;
+  if (keys.some((k) => !['t', 're', 'rh', 'rf', 'file', 'poll', 'tip'].includes(k))) return null;
   const out = {};
   if (x.t !== undefined) {
     const t = str(x.t, TEXT_MAX_CHARS);
     if (t == null) return null;
     out.t = t;
   }
-  if (x.re !== undefined) {
-    if (typeof x.re !== 'string' || !ID_RE.test(x.re)) return null;
-    out.re = x.re;
+  if (x.re !== undefined || x.rh !== undefined || x.rf !== undefined) {
+    const tg = cleanTarget(x);
+    if (!tg) return null;
+    Object.assign(out, tg);
   }
   if (x.file !== undefined) {
     out.file = cleanFile(x.file);
@@ -101,7 +118,9 @@ export function parseRich(body) {
     if (!x.tip || typeof x.tip !== 'object' || typeof x.tip.amount !== 'string' || !DIGITS_RE.test(x.tip.amount)) return null;
     // The asset by its id (a ticker can be anyone's): 0 is BEAM.
     if (x.tip.aid !== undefined && nat(x.tip.aid, 0xffffffff) == null) return null;
-    out.tip = { amount: x.tip.amount, aid: x.tip.aid || 0 };
+    // Who it is for, signed with it: in a group only that person is told to look for it.
+    if (typeof x.tip.to !== 'string' || !KEY_RE.test(x.tip.to)) return null;
+    out.tip = { amount: x.tip.amount, aid: x.tip.aid || 0, to: x.tip.to };
   }
   if ([out.file, out.poll, out.tip].filter(Boolean).length > 1) return null;
   if (!out.t && !out.file && !out.poll && !out.tip) return null;
@@ -124,7 +143,8 @@ export function parsePart(body) {
 /** A single emoji (or '' to take a reaction back): at most a few code points, no letters or digits. */
 export function cleanEmoji(e) {
   if (e === '') return '';
-  if (typeof e !== 'string' || chars(e) > 8 || e.length > 32) return null;
+  if (typeof e !== 'string' || chars(e) > 8 || e.length > 32 || TRICKY_RE.test(e)) return null;
+  TRICKY_RE.lastIndex = 0;
   return /^\p{Extended_Pictographic}/u.test(e) && !/[\p{L}\p{N}\s]/u.test(e) ? e : null;
 }
 
@@ -135,9 +155,10 @@ export function parseReact(body) {
   } catch {
     return null;
   }
-  if (!x || typeof x !== 'object' || Object.keys(x).length !== 2 || typeof x.re !== 'string' || !ID_RE.test(x.re)) return null;
+  if (!x || typeof x !== 'object' || Object.keys(x).length !== 4) return null;
+  const tg = cleanTarget(x);
   const e = cleanEmoji(x.e);
-  return e == null ? null : { re: x.re, e };
+  return !tg || e == null ? null : { ...tg, e };
 }
 
 export function parseVote(body) {
@@ -147,9 +168,11 @@ export function parseVote(body) {
   } catch {
     return null;
   }
-  if (!x || typeof x !== 'object' || Object.keys(x).length !== 2 || typeof x.re !== 'string' || !ID_RE.test(x.re) || !Array.isArray(x.o)) return null;
+  if (!x || typeof x !== 'object' || Object.keys(x).length !== 4 || !Array.isArray(x.o)) return null;
+  const tg = cleanTarget(x);
+  if (!tg) return null;
   if (x.o.length > POLL_OPTIONS_MAX || x.o.some((i) => nat(i, POLL_OPTIONS_MAX - 1) == null) || new Set(x.o).size !== x.o.length) return null;
-  return { re: x.re, o: [...x.o].sort((a, b) => a - b) };
+  return { ...tg, o: [...x.o].sort((a, b) => a - b) };
 }
 
 /** Which kind of file the bytes really are, by their first bytes (never the sender's word): an image or audio
@@ -203,4 +226,36 @@ export function plainText(text) {
     .replace(/~~([^~\n]+?)~~/g, '$1')
     .replace(/\|\|(.+?)\|\|/g, '▒▒▒')
     .replace(/^>\s?/gm, '');
+}
+
+/** The most pixels a received image may have: a small file can decode into gigabytes. */
+export const IMAGE_MAX_PIXELS = 40 * 1000 * 1000;
+
+/** An image's width and height, read from its own bytes (never the sender's word), or null. */
+export function imageSize(b) {
+  const u16 = (i) => (b[i] << 8) | b[i + 1];
+  const u32 = (i) => ((b[i] << 24) >>> 0) + (b[i + 1] << 16) + (b[i + 2] << 8) + b[i + 3];
+  const le16 = (i) => b[i] | (b[i + 1] << 8);
+  if (b.length > 24 && b[0] === 0x89 && b[1] === 0x50) return { w: u32(16), h: u32(20) }; // PNG IHDR
+  if (b.length > 10 && b[0] === 0x47 && b[1] === 0x49) return { w: le16(6), h: le16(8) }; // GIF
+  if (b.length > 30 && b[8] === 0x57 && b[9] === 0x45) {
+    // WebP: VP8 (lossy), VP8L (lossless) or VP8X (extended)
+    const kind = String.fromCharCode(b[12], b[13], b[14], b[15]);
+    if (kind === 'VP8 ') return { w: le16(26) & 0x3fff, h: le16(28) & 0x3fff };
+    if (kind === 'VP8L') return { w: 1 + (((b[22] & 0x3f) << 8) | b[21]), h: 1 + (((b[24] & 0x0f) << 10) | (b[23] << 2) | ((b[22] & 0xc0) >> 6)) };
+    if (kind === 'VP8X') return { w: 1 + (b[24] | (b[25] << 8) | (b[26] << 16)), h: 1 + (b[27] | (b[28] << 8) | (b[29] << 16)) };
+    return null;
+  }
+  if (b.length > 4 && b[0] === 0xff && b[1] === 0xd8) {
+    // JPEG: walk the segments to a start-of-frame
+    let i = 2;
+    while (i + 9 < b.length) {
+      if (b[i] !== 0xff) return null;
+      const m = b[i + 1];
+      const len = u16(i + 2);
+      if (m >= 0xc0 && m <= 0xcf && m !== 0xc4 && m !== 0xc8 && m !== 0xcc) return { w: u16(i + 7), h: u16(i + 5) };
+      i += 2 + len;
+    }
+  }
+  return null;
 }
