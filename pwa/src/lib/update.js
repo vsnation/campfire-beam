@@ -8,16 +8,19 @@
 // "Check for updates": this app's own address, the public copies of the
 // release and an address the person added, all of them, and the newest signed
 // release wins (lib/update_sources.js). The installed copy keeps working when
-// all of them are gone.
+// all of them are gone. With the public copies turned off (Settings), only this
+// app's address and the added one are asked: nothing goes to GitHub or jsDelivr.
 
 import { askLoader, loaderServed, moveToLoader } from './loader.js';
 import { normalizeSource } from './update_sources.js';
+import { dropResume } from './session_resume.js';
 import { t, tn, dateLocale } from './i18n.js';
 import { loaderText } from './loader_words.js';
 
 const LAST_CHECK_KEY = 'campfire-last-update-check';
 const ADDED_KEY = 'campfire-update-source';
 const JUST_UPDATED_KEY = 'campfire-just-updated';
+const ONLY_CHOSEN_KEY = 'campfire-update-only-chosen';
 
 function readJson(key) {
   try {
@@ -110,6 +113,23 @@ export const updates = {
     }
     return n;
   },
+  /** Whether the person turned the public copies off: a check then asks only this app's address and the added one. */
+  onlyChosen() {
+    return readJson(ONLY_CHOSEN_KEY) === true;
+  },
+  setOnlyChosen(on) {
+    writeJson(ONLY_CHOSEN_KEY, on ? true : null);
+    this.emit();
+  },
+  /** Whether the running loader can leave the public copies out (sw.js `features`; older loaders always ask them). */
+  async canOnlyChosen() {
+    try {
+      const st = await this.status();
+      return Boolean(st && Array.isArray(st.features) && st.features.includes('only-chosen'));
+    } catch {
+      return false;
+    }
+  },
   /**
    * Looks for a newer signed release, source by source, and downloads and
    * verifies it. Never applies it. Only on request. onProgress gets
@@ -117,9 +137,13 @@ export const updates = {
    */
   async check({ onProgress = null } = {}) {
     const added = this.addedSource();
+    const only = this.onlyChosen();
     let r;
     try {
-      r = await askLoader({ type: 'check-update', added: added ? [added] : [], progress: true }, { onProgress });
+      // A loader that cannot leave the public copies out is not asked at all while they are off:
+      // the person said not to contact them, and an older loader would.
+      if (only && !(await this.canOnlyChosen())) r = { result: 'unreachable', tried: [] };
+      else r = await askLoader({ type: 'check-update', added: added ? [added] : [], only, progress: true }, { onProgress });
     } catch (e) {
       r = { result: 'unreachable', reason: e.message };
     }
@@ -199,6 +223,9 @@ export const updates = {
       this.lastCheck = { at: Date.now(), result: 'applied', version: r.version, host };
       writeJson(LAST_CHECK_KEY, this.lastCheck);
       writeJson(JUST_UPDATED_KEY, { version: r.version, host });
+      // New code is about to run: it opens with the password, as after any update (lib/session_resume.js
+      // keeps a wallet open across an ordinary reload only).
+      await dropResume().catch(() => {});
       location.reload();
     }
     return r;

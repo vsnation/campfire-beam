@@ -27,6 +27,7 @@
 //    (frozen) while M has N+4: N+4 comes from M.
 // 7. Nothing reachable -> "Update from another address": an http address is
 //    refused in words, the https one is saved and used.
+// 7b. The public copies turned off in Settings: a check asks A and C only, never M or M2.
 // 8. A release that brings a new loader while A is dead: one that serves pages
 //    like the running loader applies and runs under it, no loop, no takeover
 //    alarm, no request to A and no "finish the update" banner; one that cannot is refused from M with the reason. A back
@@ -488,6 +489,45 @@ test('7. nothing reachable, then "Update from another address": http refused in 
   await applyAndReload();
   assert.equal(await servedVersion(), V(5));
   await C.stop();
+});
+
+// ---------------------------------------------------------------- 7b
+test('7b. public copies turned off: a check asks only the own address and the added one, never a public copy', { timeout: 6 * 60000 }, async () => {
+  for (const x of [M, M2, C]) x.serve(R.n5);
+  for (const x of [M, M2, C]) await x.start();
+  await openUnlocked();
+  await page.evaluate(() => window.__campfire.go('settings'));
+  await waitScreen(page, 'settings');
+  await page.waitForSelector(`${tid('update-public-row')}:not([hidden])`, { timeout: 15000 });
+  assert.equal(await page.isChecked(tid('update-public-switch')), true, 'on unless the person turns it off');
+  await page.click(tid('update-public-switch'));
+  assert.equal(await page.isChecked(tid('update-public-switch')), false);
+  assert.equal(await page.evaluate(() => localStorage.getItem('campfire-update-only-chosen')), 'true', 'kept on this device');
+  await page.evaluate(() => document.querySelector('[data-testid="update-public-row"]').scrollIntoView({ block: 'center' }));
+  await shots('mirrors-12b-public-copies-off');
+  const [m0, m20, c0] = [M.count(), M2.count(), C.count()];
+  const r = await checkAndWait();
+  assert.equal(r.toast, `You have the latest version (checked at a copy at ${C_HOST}).`);
+  assert.deepEqual(M.since(m0), [], 'no request to a public copy');
+  assert.deepEqual(M2.since(m20), [], 'no request to a public copy');
+  assert.deepEqual(C.since(c0).map((x) => x.path), ['/release.json', '/release.sig', '/manifest.json'], 'the added address is asked');
+  // A newer release at a public copy only: not asked, so not found.
+  M.serve(R.n6c);
+  const m1 = M.count();
+  await checkAndWait();
+  assert.deepEqual(M.since(m1), [], 'still nothing to a public copy');
+  await page.click(tid('about'));
+  await waitScreen(page, 'about');
+  await page.waitForSelector(tid('about-sources'));
+  assert.deepEqual(await page.$$eval('[data-testid="about-sources"] > span', (els) => els.map((e) => e.textContent)), ["This app's address", C_HOST]);
+  // Back on: the public copies are asked again (and step 8 expects them).
+  await page.evaluate(() => window.__campfire.go('settings'));
+  await waitScreen(page, 'settings');
+  await page.waitForSelector(`${tid('update-public-row')}:not([hidden])`);
+  await page.click(tid('update-public-switch'));
+  assert.equal(await page.evaluate(() => localStorage.getItem('campfire-update-only-chosen')), null);
+  for (const x of [M, M2, C]) await x.stop();
+  console.log('# public copies off: 0 requests to M and M2, the added address asked');
 });
 
 // ---------------------------------------------------------------- 8

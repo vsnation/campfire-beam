@@ -470,16 +470,18 @@ self.addEventListener('fetch', (event) => {
 /**
  * "Check for updates": asks every source (findUpdate in lib/update_sources.js)
  * and stages the newest release it may install. added: addresses the person
- * added. progress(p) gets {step: 'asking', total, answered} while the sources
+ * added; only: ask no public copy, just this app's address and those. progress(p) gets {step: 'asking', total, answered} while the sources
  * answer, then {step: 'downloading', host, own, version, done, total}.
  */
-async function checkUpdate({ added = [], progress = null } = {}) {
+async function checkUpdate({ added = [], only = false, progress = null } = {}) {
   const st = await readState();
   if (!st.current) return { result: 'none' };
   const say = (p) => {
     if (progress) progress(p);
   };
-  const sources = updateSources({ own: scopeUrl.href, builtins: Array.isArray(st.current.sources) ? st.current.sources : BUILTIN_SOURCES, added });
+  // only: the person turned the public copies off (Settings): this app's address and the one they added, nothing else.
+  const builtins = only ? [] : Array.isArray(st.current.sources) ? st.current.sources : BUILTIN_SOURCES;
+  const sources = updateSources({ own: scopeUrl.href, builtins, added });
   const ownFrom = { host: scopeUrl.host, own: true };
   let answered = 0;
   say({ step: 'asking', total: sources.length, answered });
@@ -586,7 +588,7 @@ self.addEventListener('message', (event) => {
             api: LOADER_API,
             // What this loader can do beyond its LOADER_API level, for a page to offer it only then
             // (a new message is not a reason to raise LOADER_API: that would tie the release to its address).
-            features: ['discard-update'],
+            features: ['discard-update', 'only-chosen'],
             compat: LOADER_COMPAT,
             current: st.current && st.current.version,
             currentFrom: (st.current && st.current.from) || null,
@@ -602,9 +604,10 @@ self.addEventListener('message', (event) => {
         } else if (type === 'check-update') {
           // One check at a time; every page that asks hears its progress and its answer.
           const added = Array.isArray(event.data.added) ? event.data.added.slice(0, MAX_ADDED_SOURCES) : [];
+          const only = event.data.only === true;
           if (event.data.progress === true) updateListeners.add(port);
           if (!updateRun) {
-            updateRun = checkUpdate({ added, progress: (p) => updateListeners.forEach((l) => l.postMessage({ progress: p })) }).finally(() => {
+            updateRun = checkUpdate({ added, only, progress: (p) => updateListeners.forEach((l) => l.postMessage({ progress: p })) }).finally(() => {
               updateRun = null;
               updateListeners.clear();
             });

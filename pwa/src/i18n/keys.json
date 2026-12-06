@@ -7821,6 +7821,11 @@
       "lib/update_ui.js"
     ]
   },
+  "Beam PWA asks only this app's address and the address you added: no public copy. Every file is checked against Beam PWA's signature before it is kept. Your app keeps working meanwhile.": {
+    "where": [
+      "lib/update_ui.js"
+    ]
+  },
   "Starting…": {
     "where": [
       "lib/update_ui.js",
@@ -8106,6 +8111,11 @@
     ]
   },
   "Address of a copy": {
+    "where": [
+      "lib/update_ui.js"
+    ]
+  },
+  "It is saved on this device and asked with this app's address, only when you check for updates. The public copies are off.": {
     "where": [
       "lib/update_ui.js"
     ]
@@ -21207,6 +21217,11 @@
       "screens/ip_notice.js"
     ]
   },
+  "You can turn the public copies off in Settings: then a check asks only this app's address and the one you added.": {
+    "where": [
+      "screens/ip_notice.js"
+    ]
+  },
   "iCloud Private Relay (needs iCloud+): Settings → [your name] → iCloud → Private Relay → On. Apple documents it for browsing in Safari. For apps added to the Home Screen, Apple does not say, so do not rely on it alone.": {
     "where": [
       "screens/ip_notice.js"
@@ -26382,6 +26397,26 @@
     ]
   },
   "If this app's address is gone": {
+    "where": [
+      "screens/settings.js"
+    ]
+  },
+  "Also ask the public copies": {
+    "where": [
+      "screens/settings.js"
+    ]
+  },
+  "Checks also ask GitHub and jsDelivr.": {
+    "where": [
+      "screens/settings.js"
+    ]
+  },
+  "Checks ask only this app's address and the one you added.": {
+    "where": [
+      "screens/settings.js"
+    ]
+  },
+  "GitHub and jsDelivr, when you check for updates. They see your IP. Off: only this app's address and the one you added.": {
     "where": [
       "screens/settings.js"
     ]
