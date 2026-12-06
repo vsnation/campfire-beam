@@ -77,5 +77,7 @@ export function armTick(x, y, ms, onTap = () => {}, nav = globalThis.navigator) 
   sw.addEventListener('touchmove', remove, { passive: true });
   document.body.appendChild(sw);
   const timer = setTimeout(remove, ms);
+  // whether it is still out (a lift relies on it being there)
+  remove.isUp = () => !gone;
   return remove;
 }

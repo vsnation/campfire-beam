@@ -413,7 +413,8 @@ export function onHold(el, fn) {
     haptic('medium');
     fn();
     // an iPhone ticks when the finger lifts, onto a switch at that point (above the menu, which stays open)
-    if (from && isIos()) lift = armTick(from.x, from.y, 3000);
+    // (it waits as long as the finger stays down: touchend takes it away 400 ms after the lift)
+    if (from && isIos()) lift = armTick(from.x, from.y, 30000);
   };
   // A right click (a mouse), or the browser's own long press on Android: one menu, never two.
   el.addEventListener('contextmenu', (e) => {
@@ -444,7 +445,9 @@ export function onHold(el, fn) {
     // the finger leaving after a long press: no tap, no selection, no system menu (on an iPhone its tap goes to
     // the switch under it, for the tick); and the next click (a mouse, a key, a screen reader) is a click again,
     // not the end of this press
-    if (held && !lift && e.cancelable) e.preventDefault();
+    // the lift's tap goes to the switch only while the switch is really there; otherwise it is cancelled, so it
+    // can never land on a row of the menu that opened under the finger
+    if (held && !(lift && lift.isUp()) && e.cancelable) e.preventDefault();
     // the lift's tap comes at once; the switch never waits over the menu for a later one
     const l = lift;
     lift = null;
@@ -1123,14 +1126,18 @@ export function doubleTapReact(el, chat, conv, m, refresh, app = null) {
     const at = { x: s.x, y: s.y, t: touchedAt };
     let armed = false;
     const arm = () => {
-      if (armed || last !== null && last.t !== at.t) return;
+      if (armed || last === null || last.t !== at.t) return;
       armed = true;
       const left = TAP_MS - (Date.now() - at.t);
       if (left < 60) return;
-      disarm = armTick(at.x, at.y, left, () => {
+      disarm = armTick(at.x, at.y, left, (e) => {
         last = null;
         lastTouchAt = Date.now();
-        fire(at.x, at.y);
+        // what the tap would have hit without the switch: the message's own text, a double tap; anything else
+        // (a reaction, a link, the next message), that, as if the switch had not been there
+        const under = document.elementFromPoint(e.clientX, e.clientY);
+        if (under && el.contains(under) && !under.closest(NOT_FOR_REACTING)) fire(at.x, at.y);
+        else if (under && typeof under.click === 'function') under.click();
       });
     };
     // (no timed fallback: a click arriving late would land on the switch and count as a second tap)

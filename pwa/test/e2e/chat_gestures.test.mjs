@@ -181,6 +181,17 @@ for (const engine of ENGINES) {
       await closeSheets(page);
       await sleep(200);
 
+      // A long press held a long time (3.6 s): on an iPhone the switch is still under the finger at the lift,
+      // so the lift's tap can never land on a row of the menu that opened there
+      await finger(page, MSG(7), [['touchstart', 0, 0, 3600]]);
+      assert.equal(await page.locator('.tick-arm').count(), ios ? 1 : 0, `${engine}: still a switch after a long hold`);
+      await finger(page, MSG(7), [['touchend', 0, 0, 0]]);
+      await sleep(500);
+      assert.equal(await page.locator('.tick-arm').count(), 0, `${engine}: gone after the lift`);
+      assert.equal(await overlays(page), 1, `${engine}: the menu is still open`);
+      await closeSheets(page);
+      await sleep(200);
+
       // 3. A press that moves (a scroll) is not a long press.
       await finger(page, MSG(7), [['touchstart', 0, 0, 150], ['touchmove', 0, 20, 600], ['touchend', 0, 20, 0]]);
       await sleep(200);
