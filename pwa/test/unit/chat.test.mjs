@@ -527,6 +527,14 @@ test('a photo goes in pieces and arrives whole; a reply, a reaction and a poll v
   assert.deepEqual((await alice.chat.messages(B)).find((x) => x.poll).votes[B], [0]);
   // Deleting the photo here deletes its pieces too: no copy stays on the device.
   assert.equal(Object.keys(await bob.vault.parts(A, A, m.file.f)).length, 3);
+  // A delete of the pieces that fails keeps the message (it still names them), so the next try deletes them:
+  // they are never left behind for good.
+  bob.vault.kv.del = async () => {
+    throw new Error('disk busy');
+  };
+  await assert.rejects(bob.chat.deleteMessage(A, m.id, 'in'));
+  assert.ok((await bob.chat.messages(A)).some((x) => x.id === m.id), 'the message stays while its pieces do');
+  delete bob.vault.kv.del;
   await bob.chat.deleteMessage(A, m.id, 'in');
   assert.deepEqual(await bob.vault.parts(A, A, m.file.f), {});
   // A closed service (the wallet locked, or another opened) does nothing more.

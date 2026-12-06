@@ -62,6 +62,14 @@ test('an image\'s size is read from its bytes', () => {
   // JPEG fill bytes before the frame marker are skipped, not read as a length
   const jpg2 = Uint8Array.from([0xff, 0xd8, 0xff, 0xff, 0xff, 0xc0, 0, 11, 8, 0xff, 0xff, 0xff, 0xff, 3, 0, 0, 0]);
   assert.deepEqual(X.imageSize(jpg2), { w: 65535, h: 65535 });
+  // A JPEG whose comment spells a small WebP header is measured as the JPEG it is (its frame: 65535 x 65535)
+  const sneaky = new Uint8Array(50);
+  sneaky.set([0xff, 0xd8, 0xff, 0xfe, 0, 32]); // a comment covering bytes 4..35
+  sneaky.set([0x57, 0x45, 0x42, 0x50, 0x56, 0x50, 0x38, 0x20], 8); // "WEBPVP8 "
+  sneaky.set([16, 0, 16, 0], 26);
+  sneaky.set([0xff, 0xc0, 0, 11, 8, 0xff, 0xff, 0xff, 0xff, 3, 0, 0, 0], 36);
+  assert.equal(X.sniff(sneaky), 'image/jpeg');
+  assert.deepEqual(X.imageSize(sneaky), { w: 65535, h: 65535 });
   // the reaction check refuses every time, not every other time
   for (let i = 0; i < 4; i++) assert.equal(X.cleanEmoji('👍\u202e'), null);
 });

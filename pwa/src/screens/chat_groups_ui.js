@@ -126,7 +126,8 @@ export function findGroupsSheet(app) {
 
 /** A group's name as shown: never starting with "@", so no group reads as a person (the contract allows it). */
 export function groupName(name) {
-  return displayText(String(name || '')).replace(/^[\s@\uff20\ufe6b]+/, '') || '…';
+  // (also any invisible or combining marks before it: "\u200d@alice" must not pass as @alice)
+  return displayText(String(name || '')).replace(/^[\s@\uff20\ufe6b\p{Cf}\p{M}]+/u, '') || '…';
 }
 
 /** An invite in the Messages list: who asked, and Join or Decline. */
@@ -405,7 +406,7 @@ export function groupThread(app, params = {}) {
         ),
         textButton(t('Cancel'), close),
       ],
-      { label: name },
+      { label: groupName(name) },
     );
   }
   const menuBtn = h('button', { class: 'icon-btn', type: 'button', 'aria-label': t('More'), 'data-testid': 'chat-menu', onclick: openMenu }, icon('more'));
