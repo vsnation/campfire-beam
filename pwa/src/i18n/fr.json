@@ -2523,7 +2523,6 @@
   "A message that is not here": "Un message qui n'est pas ici",
   "Sent from your wallet": "Envoyé depuis votre portefeuille",
   "{amount}: open the payment": "{amount} : ouvrir le paiement",
-  "{amount}: check it in Activity": "{amount} : vérifier dans Activité",
   "They say they sent you this. Not checked: tap to see what arrived, in Activity.": "Selon l'expéditeur, envoyé à vous. Non vérifié : touchez pour voir dans Activité ce qui est arrivé.",
   "They say they sent you this. Not checked: look in Activity.": "Selon l'expéditeur, envoyé à vous. Non vérifié : regardez dans Activité.",
   "They say they sent this to {name}.": "Selon l'expéditeur, envoyé à {name}.",

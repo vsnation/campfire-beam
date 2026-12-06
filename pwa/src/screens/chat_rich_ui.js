@@ -250,7 +250,8 @@ function attachment(chat, conv, m, refresh, nameOf, app = null) {
       // A tap opens Activity, where what really arrived is: the wallet's own record, never this message's word.
       // (No payment is picked out for it: a chat message can not say which one is its own.)
       return fbRow(
-        { class: 'tip claim tip-open', type: 'button', 'data-testid': 'chat-tip', 'aria-label': t('{amount}: check it in Activity', { amount }), onclick: () => app.go('activity') },
+        // (no aria-label: a screen reader reads the card itself, its "they say… not checked" included)
+        { class: 'tip claim tip-open', type: 'button', 'data-testid': 'chat-tip', onclick: () => app.go('activity', { from: 'chat' }) },
         icon('receive'),
         h('strong', { text: amount }),
         goMark(),

@@ -2523,7 +2523,6 @@
   "A message that is not here": "Burada olmayan bir mesaj",
   "Sent from your wallet": "Cüzdanınızdan gönderildi",
   "{amount}: open the payment": "{amount}: ödemeyi aç",
-  "{amount}: check it in Activity": "{amount}: Etkinlik bölümünde kontrol et",
   "They say they sent you this. Not checked: tap to see what arrived, in Activity.": "Gönderene göre size gönderildi. Doğrulanmadı: neyin geldiğini Etkinlik bölümünde görmek için dokunun.",
   "They say they sent you this. Not checked: look in Activity.": "Gönderene göre size gönderildi. Doğrulanmadı: Etkinlik bölümüne bakın.",
   "They say they sent this to {name}.": "Gönderene göre {name} kişisine gönderildi.",

@@ -297,7 +297,8 @@ test('a conversation: formatting, quotes, reactions, a poll; swipe to reply; the
   await shot(page, 'chatui-06b-tip-to-me');
   await mineCard.click();
   await waitScreen(page, 'activity');
-  await page.evaluate((pk) => window.__campfire.go('chatThread', { pk, name: 'carol' }), PEER);
+  // Back from that Activity returns to the chat the card was in
+  await page.click('[data-nav="back"]');
   await waitScreen(page, 'chatThread');
   // A chat in the list: a long press (a right click here) offers Delete and Block without opening it.
   await page.evaluate(() => window.__campfire.go('messages'));

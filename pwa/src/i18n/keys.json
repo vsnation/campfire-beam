@@ -14294,14 +14294,6 @@
       "amount"
     ]
   },
-  "{amount}: check it in Activity": {
-    "where": [
-      "screens/chat_rich_ui.js"
-    ],
-    "placeholders": [
-      "amount"
-    ]
-  },
   "They say they sent you this. Not checked: tap to see what arrived, in Activity.": {
     "where": [
       "screens/chat_rich_ui.js"

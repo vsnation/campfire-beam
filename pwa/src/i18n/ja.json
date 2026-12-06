@@ -2430,7 +2430,6 @@
   "A message that is not here": "ここにないメッセージ",
   "Sent from your wallet": "あなたのウォレットから送金",
   "{amount}: open the payment": "{amount}：支払いを開く",
-  "{amount}: check it in Activity": "{amount}：アクティビティで確認",
   "They say they sent you this. Not checked: tap to see what arrived, in Activity.": "送信者によると、あなたに送ったそうです。未確認：タップしてアクティビティで実際に届いたものを確認。",
   "They say they sent you this. Not checked: look in Activity.": "送信者によると、あなたに送ったそうです。未確認：アクティビティで確認してください。",
   "They say they sent this to {name}.": "送信者によると、{name}に送ったそうです。",

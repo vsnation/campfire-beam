@@ -2430,7 +2430,6 @@
   "A message that is not here": "Một tin nhắn không có ở đây",
   "Sent from your wallet": "Đã gửi từ ví của bạn",
   "{amount}: open the payment": "{amount}: mở khoản thanh toán",
-  "{amount}: check it in Activity": "{amount}: kiểm tra trong Hoạt động",
   "They say they sent you this. Not checked: tap to see what arrived, in Activity.": "Theo người gửi, đã gửi cho bạn. Chưa kiểm tra: chạm để xem trong Hoạt động những gì đã đến.",
   "They say they sent you this. Not checked: look in Activity.": "Theo người gửi, đã gửi cho bạn. Chưa kiểm tra: hãy xem trong Hoạt động.",
   "They say they sent this to {name}.": "Theo người gửi, đã gửi cho {name}.",

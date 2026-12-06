@@ -2430,7 +2430,6 @@
   "A message that is not here": "一条不在这里的消息",
   "Sent from your wallet": "从你的钱包发出",
   "{amount}: open the payment": "{amount}：打开这笔付款",
-  "{amount}: check it in Activity": "{amount}：在“动态”中查看",
   "They say they sent you this. Not checked: tap to see what arrived, in Activity.": "发送者称已发送给你。未经核实：点按可在“动态”中查看实际到账情况。",
   "They say they sent you this. Not checked: look in Activity.": "发送者称已发送给你。未经核实：请在“动态”中查看。",
   "They say they sent this to {name}.": "发送者称已发送给 {name}。",

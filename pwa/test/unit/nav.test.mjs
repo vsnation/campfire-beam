@@ -61,6 +61,8 @@ test('the same screen from two places goes back to each place', () => {
 test('roots start a fresh history; Ethereum start is a root only as the Ethereum side', () => {
   for (const s of ['home', 'ethHome', 'activity', 'settings', 'welcome', 'unlock', 'install', 'problem']) assert.ok(isRoot(s), s);
   assert.ok(isRoot('ethStart', {}));
+  // Activity opened from a chat's tip card is a step with Back to the chat, not a fresh start
+  assert.equal(isRoot('activity', { from: 'chat' }), false);
   assert.ok(isRoot('ethStart', { from: 'home' }));
   for (const from of ['settings', 'bridge', 'buy']) assert.equal(isRoot('ethStart', { from }), false, from);
   assert.equal(isRoot('receive'), false);
