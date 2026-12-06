@@ -78,7 +78,9 @@ export const SECURITY_HEADERS = {
   // camera=(self): Send's Scan reads an address QR code with the camera (lib/qr_scan.js), in
   // this page only; dApp frames keep camera=() (lib/dapps/frame_policy.js) and are sandboxed
   // into an opaque origin, which 'self' never matches.
-  'Permissions-Policy': 'camera=(self), microphone=(), geolocation=(), payment=(), usb=(), bluetooth=()',
+  // microphone=(self): voice messages in Messages (the browser still asks the person); dApp frames keep
+  // microphone=() (lib/dapps/frame_policy.js).
+  'Permissions-Policy': 'camera=(self), microphone=(self), geolocation=(), payment=(), usb=(), bluetooth=()',
   // HSTS: after one visit the browser goes straight to https for a year, so a first http:// link
   // or typed address on a hostile network cannot be answered with an imitation that asks for the
   // recovery words. This host only: includeSubDomains or preload would bind every site under the

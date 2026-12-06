@@ -123,20 +123,20 @@ async function openMessages(p) {
   await sleep(1500);
 }
 
-async function topUp(p, n) {
+async function topUp(p, n, need = NEED) {
   const have = BigInt((await total(p, 0)).available);
   log(`${n}: ${have} groth available`);
-  if (have >= NEED) return;
+  if (have >= need) return;
   const script = process.env.LIVE_CHAT_TOPUP;
-  if (!script) throw new Error(`${n} has ${have} groth, needs ${NEED}; set LIVE_CHAT_TOPUP`);
+  if (!script) throw new Error(`${n} has ${have} groth, needs ${need}; set LIVE_CHAT_TOPUP`);
   const addr = await p.evaluate(() => window.__campfire.createAddress('regular'));
   if (!addr.ok) throw new Error(`${n} could not make an address`);
-  const amount = ((NEED - have + 10000000n) / 1000000n) * 1000000n;
+  const amount = ((need - have + 10000000n) / 1000000n) * 1000000n;
   const beam = `${amount / 100000000n}.${String(amount % 100000000n).padStart(8, '0')}`;
   log(`${n}: topping up ${beam} BEAM from the native test wallet`);
   const out = execFileSync('python3', ['-I', script, 'lwtest', 'send', `--receiver_addr=${addr.r}`, `--amount=${beam}`, '--fee=100000'], { encoding: 'utf8', timeout: 20 * 60000 });
   if (!/exit 0/.test(out)) throw new Error(`${n}: the top-up did not go`);
-  await p.waitForFunction((need) => BigInt(window.__campfire.totals()[0] ? window.__campfire.totals()[0].available : '0') >= BigInt(need), String(NEED), { timeout: 20 * 60000, polling: 3000 });
+  await p.waitForFunction((want) => BigInt(window.__campfire.totals()[0] ? window.__campfire.totals()[0].available : '0') >= BigInt(want), String(need), { timeout: 20 * 60000, polling: 3000 });
 }
 
 async function getName(p, n, name) {
@@ -265,6 +265,13 @@ try {
   ]);
   await sleep(8000);
 
+  // Every step costs network fees only: A about 0.077 BEAM (a move, a tip, a group's create, invite, delete),
+  // B about 0.07 (a move, join, leave). Below that, the run stops before spending anything.
+  const groups = process.env.LIVE_GROUPS !== '0';
+  for (const [p, n, need] of [[A, 'A', groups ? 7700000n : 2400000n], [B, 'B', groups ? 7000000n : 2100000n]]) {
+    const have = BigInt((await total(p, 0)).available);
+    if (have < need && !process.env.LIVE_CHAT_TOPUP_OK) throw new Error(`${n} has ${have} groth, the run needs about ${need}: top it up first`);
+  }
   const nameA = await ready(A, 'A', `pwatest_a${suffix}`);
   const nameB = await ready(B, 'B', `pwatest_b${suffix}`);
   await shot(A, 'live-chat-A-03-list-empty');

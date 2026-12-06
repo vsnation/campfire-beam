@@ -17,7 +17,7 @@ wallet.example.org {
 		Cross-Origin-Embedder-Policy "require-corp"
 		Referrer-Policy "no-referrer"
 		X-Content-Type-Options "nosniff"
-		Permissions-Policy "camera=(self), microphone=(), geolocation=(), payment=(), usb=(), bluetooth=()"
+		Permissions-Policy "camera=(self), microphone=(self), geolocation=(), payment=(), usb=(), bluetooth=()"
 		Strict-Transport-Security "max-age=31536000"
 	}
 	# On its own: deleting a field defers a header directive to the end of the response,
