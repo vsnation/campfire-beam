@@ -17,6 +17,7 @@ import { reconcileOwnNode } from './lib/own_node.js';
 import { BUILT, APP_VERSION } from './lib/version.js';
 import { toast, canAutofocus } from './lib/ui.js';
 import { installAutoLock } from './lib/auto_lock.js';
+import { installResumeClock, takeResume, takeRoute, noteRoute, dropResume } from './lib/session_resume.js';
 
 import welcome from './screens/welcome.js';
 import backup from './screens/backup.js';
@@ -129,6 +130,8 @@ export const app = {
   set dbPass(v) {
     this._dbPass = v || null;
     setScopeOpen(Boolean(this._dbPass));
+    // closed (a lock, a switch, a delete): a reload of this tab asks for the password again
+    if (!this._dbPass) dropResume().catch(() => {});
   },
   setup: null,
   current: null,
@@ -193,6 +196,7 @@ export const app = {
     clear(root);
     this.currentName = name;
     this.params = params;
+    if (this.dbPass) noteRoute(name, params);
     const r = SCREENS[name](this, params) || {};
     this.current = r;
     root.appendChild(r.el || r);
@@ -328,6 +332,7 @@ installPaymentNotices(app);
 
 // Auto-lock, on screen and out of sight (lib/auto_lock.js): out of sight it locks there and then.
 installAutoLock(app);
+installResumeClock();
 
 async function boot() {
   if (BUILT && swSupported()) {
@@ -396,6 +401,19 @@ app.continueBoot = async function continueBoot() {
 
   // Once, after an Update: which version, and whether it came from another copy of the app.
   const updated = takeJustUpdated(APP_VERSION);
+  // A reload of this tab while the wallet was open (a pull down to refresh, an update taking over): open again,
+  // on the screen it was on, unless the auto-lock would have locked it by now (lib/session_resume.js).
+  if (app.record && !updated) {
+    const dbPass = await takeResume(app.record.id, app.autoLockMs());
+    if (dbPass) {
+      try {
+        const { enterWallet } = await import('./screens/unlock.js');
+        return await enterWallet(app, dbPass, takeRoute());
+      } catch {
+        /* it did not open: the password, as always */
+      }
+    }
+  }
   app.go(app.record ? 'unlock' : 'welcome', updated ? { updated } : {});
   if (updated && !app.record) toast(updated, 6000);
 };

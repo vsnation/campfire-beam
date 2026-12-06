@@ -285,6 +285,8 @@
 
 * { box-sizing: border-box; }
 html, body { margin: 0; padding: 0; height: 100%; }
+/* No pull down to refresh: a reload is never one swipe too far up a chat (the browser reads it from html). */
+html { overscroll-behavior-y: none; }
 body {
   /* A band of --bg-top fading into the page, as BEAM's wallets draw theirs (Campfire's is its own --bg). */
   background: linear-gradient(var(--bg-top), var(--bg) 230px) no-repeat, var(--bg);
