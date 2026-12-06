@@ -25703,6 +25703,11 @@
       "unit"
     ]
   },
+  "The payment went, but the chat could not show it. Activity has it.": {
+    "where": [
+      "screens/review.js"
+    ]
+  },
   "{amount} is on its way. Keep Beam PWA open until it completes; the chat shows how it goes.": {
     "where": [
       "screens/review.js"

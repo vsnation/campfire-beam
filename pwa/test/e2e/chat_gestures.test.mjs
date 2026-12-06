@@ -94,8 +94,11 @@ async function openThread(ctx, label) {
     const t0 = Date.now() - 3600000;
     await openedChatVault().change(async (tx) => {
       const c = await tx.conv(peer);
+      const { bodyHash } = await import('./lib/chat.js');
       for (let i = 1; i <= 14; i++) c.msgs.push({ id: id(i), dir: i % 2 ? 'in' : 'out', ts: t0 + i * 60000, body: `Message number ${i}, long enough to hold a finger on it comfortably`, ...(i % 2 ? {} : { state: 'delivered' }) });
-      tx.index.convs[peer] = { name: 'carol', display: '', lastTs: t0 + 14 * 60000, lastText: 'x', lastDir: 'out', unread: 0 };
+      // a reply to the very first message, far up: its quote jumps there
+      c.msgs.push({ id: id(15), dir: 'out', ts: t0 + 15 * 60000, body: 'Back to the first one', state: 'delivered', re: id(1), rh: await bodyHash(c.msgs[0].body), rf: peer });
+      tx.index.convs[peer] = { name: 'carol', display: '', lastTs: t0 + 15 * 60000, lastText: 'x', lastDir: 'out', unread: 0 };
     });
     // Stands in for the chain only: this test wallet has no @name, so a reaction could not be signed or sent.
     // The rest is the app's own: the gesture, the save in the vault, the redraw.
@@ -115,7 +118,7 @@ async function openThread(ctx, label) {
   }, PEER);
   await page.evaluate((pk) => window.__campfire.go('chatThread', { pk, name: 'carol' }), PEER);
   await waitScreen(page, 'chatThread');
-  await page.waitForFunction(() => document.querySelectorAll('[data-testid="chat-msg"]').length === 14, null, { timeout: 30000 });
+  await page.waitForFunction(() => document.querySelectorAll('[data-testid="chat-msg"]').length === 15, null, { timeout: 30000 });
   // a chat opens at its newest messages, and stays there while it grows (here the "no name" note comes later)
   await sleep(1500);
   const at = await page.evaluate(() => [Math.round(window.innerHeight + window.scrollY), document.documentElement.scrollHeight]);
@@ -149,8 +152,12 @@ for (const engine of ENGINES) {
       await finger(page, MSG(9), [['touchstart', 0, 0, 200], ['touchmove', 2, 1, 0], ['touchmove', 3, -2, 0]]);
       assert.ok(await page.locator(`${MSG(9)}.pressing`).count(), `${engine}: the bubble gives under the finger`);
       await sleep(400);
+      // an iPhone: the menu opens with a switch under the finger, for its lift's tick; gone soon after the lift
+      assert.equal(await page.locator('.tick-arm').count(), ios ? 1 : 0, `${engine}: a lift switch on an iPhone only`);
       await finger(page, MSG(9), [['touchend', 3, -2, 0]]);
       await page.waitForSelector('.overlay .sheet.msg-menu', { timeout: 3000 });
+      await sleep(500);
+      assert.equal(await page.locator('.tick-arm').count(), 0, `${engine}: the lift switch never stays over the menu`);
       assert.equal(await overlays(page), 1, `${engine}: one menu`);
       assert.equal(await page.evaluate(() => String(window.getSelection())), '', `${engine}: nothing selected`);
       assert.equal(await page.evaluate(() => getComputedStyle(document.querySelector('.overlay > .sheet')).animationName), 'sheet-in', `${engine}: the menu slides up`);
@@ -212,10 +219,16 @@ for (const engine of ENGINES) {
       await page.evaluate(() => (window.__reacted = []));
       const b13 = await page.locator(`${MSG(13)} .text`).boundingBox();
       const [x, y] = [b13.x + 30, b13.y + b13.height / 2];
+      const buzzBefore = await page.evaluate(() => window.__buzz.length);
       await page.touchscreen.tap(x, y);
-      await sleep(90);
+      await sleep(60);
+      // an iPhone: after the first tap a native switch waits under the finger for the second (its tick)
+      assert.equal(await page.locator('.tick-arm').count(), ios ? 1 : 0, `${engine}: a switch waits under the finger on an iPhone only`);
+      await sleep(30);
       await page.touchscreen.tap(x, y);
       await page.waitForSelector('.react-burst', { timeout: 3000 });
+      assert.equal(await page.locator('.tick-arm').count(), 0, `${engine}: the switch is gone once used`);
+      if (!ios) assert.ok((await page.evaluate(() => window.__buzz.length)) > buzzBefore, `${engine}: a double tap buzzes`);
       await page.waitForFunction((sel) => document.querySelector(`${sel} .react.mine.pop`), MSG(13), { timeout: 3000 });
       await sleep(120);
       await shot(page, `gestures-${engine}-03-double-tap`);
@@ -242,6 +255,15 @@ for (const engine of ENGINES) {
       if (!ios) assert.ok((await page.evaluate(() => window.__buzz.length)) >= 4, `${engine}: buzzes (${await page.evaluate(() => JSON.stringify(window.__buzz))})`);
       // every tap target in the chat carries the iPhone switch on an iPhone, none elsewhere
       assert.equal(await page.locator(`${tid('chat-attach')} .tick-switch`).count(), ios ? 1 : 0, `${engine}: + ticks on an iPhone`);
+      // A quote's tap scrolls up to the message it quotes, and the chat does not pull back down
+      await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+      await sleep(300);
+      await page.locator(`${MSG(15)} [data-testid="chat-quote"]`).tap();
+      await sleep(1800);
+      const up = await page.evaluate(() => [Math.round(window.innerHeight + window.scrollY), document.documentElement.scrollHeight]);
+      assert.ok(up[0] < up[1] - 200, `${engine}: stays at the quoted message (${up})`);
+      await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+      await sleep(300);
       // 7. Send keeps the keyboard's box focused (no keyboard drop and come back), and on an iPhone ticks.
       // (the box and Send are off for a wallet with no @name yet: switched on for this check)
       await page.evaluate(() => document.querySelectorAll('[data-testid="chat-compose"], [data-testid="chat-send"]').forEach((x) => (x.disabled = false)));

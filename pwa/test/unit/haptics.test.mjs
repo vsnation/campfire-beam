@@ -8,6 +8,11 @@ test('haptic buzzes through the Vibration API where there is one, and never thro
   haptic('medium', { vibrate: (ms) => calls.push(ms) });
   haptic('nope', { vibrate: (ms) => calls.push(ms) });
   assert.deepEqual(calls, [14, 8]);
+  // an outcome is a short pattern: success two soft taps, an error two firmer ones
+  const out = [];
+  haptic('success', { vibrate: (p) => out.push(p) });
+  haptic('error', { vibrate: (p) => out.push(p) });
+  assert.deepEqual(out, [[10, 60, 14], [24, 50, 24]]);
   haptic('light', {}); // an iPhone: no Vibration API
   haptic('light', { vibrate: () => { throw new Error('blocked'); } });
   haptic('light', undefined);

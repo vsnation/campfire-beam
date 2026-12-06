@@ -4324,6 +4324,7 @@
   "Send {amount} {unit}": "{amount} {unit}を送金",
   "{title}. Sending is paused until the wallet is up to date.": "{title}。ウォレットが最新の状態になるまで、送金は一時停止されます。",
   "{amount} {unit} to {address}": "{amount} {unit}を{address}へ",
+  "The payment went, but the chat could not show it. Activity has it.": "支払いは送信されましたが、チャットに表示できませんでした。アクティビティで確認できます。",
   "{amount} is on its way. Keep Beam PWA open until it completes; the chat shows how it goes.": "{amount} を送信中です。完了するまで Beam PWA を開いたままにしてください。進み具合はチャットに表示されます。",
   "{amount} is on its way; the chat shows how it goes.": "{amount} を送信中です。進み具合はチャットに表示されます。",
   "Review payment": "送金内容の確認",

@@ -4463,6 +4463,7 @@
   "Send {amount} {unit}": "{amount} {unit} gönder",
   "{title}. Sending is paused until the wallet is up to date.": "{title}. Cüzdan güncel olana kadar gönderim duraklatıldı.",
   "{amount} {unit} to {address}": "{amount} {unit} → {address}",
+  "The payment went, but the chat could not show it. Activity has it.": "Ödeme gitti, ancak sohbet bunu gösteremedi. Etkinlik bölümünde var.",
   "{amount} is on its way. Keep Beam PWA open until it completes; the chat shows how it goes.": "{amount} yolda. Tamamlanana kadar Beam PWA açık kalsın; sohbet nasıl gittiğini gösterir.",
   "{amount} is on its way; the chat shows how it goes.": "{amount} yolda; sohbet nasıl gittiğini gösterir.",
   "Review payment": "Ödemeyi incele",

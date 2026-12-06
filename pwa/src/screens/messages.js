@@ -24,7 +24,7 @@ import { syncReason } from '../lib/sync.js';
 import { chatFor, forgetChat, cleanName, nameProblem, ChatError, NAME_MAX } from '../lib/chat.js';
 import { chatVaultFor } from '../lib/chat_vault.js';
 import { displayText, BODY_MAX_CHARS } from '../lib/chat_proto.js';
-import { tapFeedback } from '../lib/haptics.js';
+import { haptic, tapFeedback } from '../lib/haptics.js';
 import { t, tk, dateLocale } from '../lib/i18n.js';
 import { exportChatsSheet, pickChatsFile } from './chat_backup_ui.js';
 import { groupAvatar, groupName, inviteRow, hiddenInvites, createGroupSheet, findGroupsSheet } from './chat_groups_ui.js';
@@ -655,6 +655,7 @@ export function chatThread(app, params = {}) {
     try {
       await p;
     } catch (e) {
+      haptic('error'); // not sent: felt, as the bubble's "Not sent. Try again" shows
       if (e && e.code !== 'sendFailed') toast(why(e));
     }
     render();

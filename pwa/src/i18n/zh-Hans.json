@@ -4324,6 +4324,7 @@
   "Send {amount} {unit}": "发送 {amount} {unit}",
   "{title}. Sending is paused until the wallet is up to date.": "{title}。在钱包同步到最新之前，发送已暂停。",
   "{amount} {unit} to {address}": "{amount} {unit} 发送至 {address}",
+  "The payment went, but the chat could not show it. Activity has it.": "付款已发出，但聊天中无法显示。可在“动态”中查看。",
   "{amount} is on its way. Keep Beam PWA open until it completes; the chat shows how it goes.": "{amount} 正在发送。请保持 Beam PWA 打开直到完成；聊天中会显示进度。",
   "{amount} is on its way; the chat shows how it goes.": "{amount} 正在发送；聊天中会显示进度。",
   "Review payment": "核对转账",

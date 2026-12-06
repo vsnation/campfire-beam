@@ -21,6 +21,7 @@ import { bans, nameProblemText } from './names.js';
 import { contactNameFor, readNamePin, pinNamePayment, NAME_PIN_UNREAD } from '../lib/contacts.js';
 import { cleanNote } from '../lib/payments.js';
 import { t } from '../lib/i18n.js';
+import { haptic } from '../lib/haptics.js';
 
 export default function review(app, p) {
   if (p && p.kind === 'name' && p.name && p.ownerKey && p.amount != null) return nameReview(app, p);
@@ -52,6 +53,7 @@ export default function review(app, p) {
     cta.textContent = t('Sending…');
     try {
       const txId = await wallet.send({ address: p.address, amount: p.amount, assetId: p.assetId, mode, comment: note });
+      haptic('success'); // the payment is on its way: felt as well as seen
       app.sendDraft = null;
       // Started from a chat (/tip or "Send BEAM"): the chat shows it too, once the payment has gone. Only the asset
       // and the address the chat opened Send with; the payment itself is this screen's, approved as any other.
@@ -62,7 +64,8 @@ export default function review(app, p) {
           .then(({ chatOf }) => chatOf(app).post(tip.conv, { tip: { amount: String(p.amount), aid: tip.aid, to: tip.to, txId }, ...(tip.re ? { re: tip.re } : {}) }))
           // the chat open now draws the tip's card at once, not on its next look
           .then(() => window.dispatchEvent(new CustomEvent('campfire:chat-changed', { detail: { conv: tip.conv } })))
-          .catch(() => {});
+          // the payment went; only the chat's note of it did not: said, so nobody looks for a card that is not there
+          .catch(() => toast(t('The payment went, but the chat could not show it. Activity has it.'), 6000));
         // Back to the chat it began in, as a messenger does: the tip's card there follows the payment's status
         // (Activity has it too). A payment the other side must accept says to keep the app open meanwhile.
         if (tip.back && app.has(tip.back.name)) {

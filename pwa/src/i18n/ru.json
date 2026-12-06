@@ -4741,6 +4741,7 @@
   "Send {amount} {unit}": "Отправить {amount} {unit}",
   "{title}. Sending is paused until the wallet is up to date.": "{title}. Отправка приостановлена до синхронизации кошелька.",
   "{amount} {unit} to {address}": "{amount} {unit} на {address}",
+  "The payment went, but the chat could not show it. Activity has it.": "Платёж ушёл, но чат не смог его показать. Он есть в «Активности».",
   "{amount} is on its way. Keep Beam PWA open until it completes; the chat shows how it goes.": "{amount} в пути. Не закрывайте Beam PWA, пока перевод не завершится; чат покажет, как он идёт.",
   "{amount} is on its way; the chat shows how it goes.": "{amount} в пути; чат покажет, как идёт перевод.",
   "Review payment": "Проверить платёж",

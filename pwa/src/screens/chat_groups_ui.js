@@ -11,7 +11,7 @@ import { icon } from '../lib/icons.js';
 import { screen, primary, secondary, textButton, notice, openSheet, toast, focusSoon } from '../lib/ui.js';
 import { cleanName, nameProblem, groupNameProblem, GROUP_ROLE, GROUP_NAME_MAX } from '../lib/chat.js';
 import { displayText, BODY_MAX_CHARS, groupTo } from '../lib/chat_proto.js';
-import { tapFeedback } from '../lib/haptics.js';
+import { haptic, tapFeedback } from '../lib/haptics.js';
 import { t, dateLocale } from '../lib/i18n.js';
 import { chatOf, why, at, avatar, poller, dayLabel, TICKS, TICK_WORDS, GROUP_MS } from './messages.js';
 import { richParts, richKey, messageMenu, onHold, replyBar, attachButton, voiceButton, formatText, swipeToReply, composerKeys, commandHints, looksLikeTip, stickToNewest, doubleTapReact, jumpTo, parseTip, startTip } from './chat_rich_ui.js';
@@ -326,6 +326,7 @@ export function groupThread(app, params = {}) {
     try {
       await p;
     } catch (e) {
+      haptic('error'); // not sent: felt, as the bubble's "Not sent. Try again" shows
       if (e && e.code !== 'sendFailed') toast(why(e));
     }
     render();

@@ -4463,6 +4463,7 @@
   "Send {amount} {unit}": "Envoyer {amount} {unit}",
   "{title}. Sending is paused until the wallet is up to date.": "{title}. L'envoi est en pause jusqu'à ce que le portefeuille soit à jour.",
   "{amount} {unit} to {address}": "{amount} {unit} à {address}",
+  "The payment went, but the chat could not show it. Activity has it.": "Le paiement est parti, mais la discussion n'a pas pu l'afficher. Il est dans Activité.",
   "{amount} is on its way. Keep Beam PWA open until it completes; the chat shows how it goes.": "{amount} est en route. Gardez Beam PWA ouverte jusqu'à la fin ; la discussion montre où il en est.",
   "{amount} is on its way; the chat shows how it goes.": "{amount} est en route ; la discussion montre où il en est.",
   "Review payment": "Vérifier le paiement",
