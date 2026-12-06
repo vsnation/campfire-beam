@@ -665,10 +665,10 @@ export function chatThread(app, params = {}) {
     mic.classList.toggle('hidden', typed);
   };
   box.addEventListener('input', swapSend);
-  composerKeys(box, { getReply: () => replyTo, setReply: startReply, lastMessage: () => lastMsg, onChange: () => (grow(), swapSend()) });
+  const formatBar = composerKeys(box, { getReply: () => replyTo, setReply: startReply, lastMessage: () => lastMsg, onChange: () => (grow(), swapSend()) });
   put(composerIn, attach, box, sendBtn, mic);
   swapSend();
-  const composer = h('div', { class: 'chat-composer' }, replySlot, composerIn);
+  const composer = h('div', { class: 'chat-composer' }, replySlot, formatBar, composerIn);
 
   // Blocked: their messages are dropped unread and get no delivery note; the bar says so, with the way back.
   let blocked = false;
@@ -678,7 +678,7 @@ export function chatThread(app, params = {}) {
         composer,
         h('div', { class: 'chat-blocked', 'data-testid': 'chat-blocked' }, h('span', { text: t('You blocked {name}.', { name: peer ? at(peer.name) : '' }) }), h('button', { class: 'btn btn-text btn-small', type: 'button', onclick: () => setBlocked(false) }, t('Unblock'))),
       );
-    } else put(composer, replySlot, composerIn);
+    } else put(composer, replySlot, formatBar, composerIn);
   }
   async function setBlocked(on) {
     try {

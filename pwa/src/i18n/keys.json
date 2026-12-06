@@ -2384,7 +2384,8 @@
   },
   "BEAM sent": {
     "where": [
-      "lib/chat.js"
+      "lib/chat.js",
+      "screens/chat_rich_ui.js"
     ]
   },
   "Something went wrong. Try again.": {
@@ -9600,6 +9601,7 @@
     "where": [
       "screens/addresses.js",
       "screens/buy_order.js",
+      "screens/chat_rich_ui.js",
       "screens/contacts.js",
       "screens/eth_receive.js",
       "screens/eth_settings.js",
@@ -9786,7 +9788,8 @@
   },
   "Code": {
     "where": [
-      "screens/airdrop.js"
+      "screens/airdrop.js",
+      "screens/chat_rich_ui.js"
     ]
   },
   "Paste": {
@@ -14319,6 +14322,14 @@
       "screens/chat_rich_ui.js"
     ]
   },
+  "Reply to {who}": {
+    "where": [
+      "screens/chat_rich_ui.js"
+    ],
+    "placeholders": [
+      "who"
+    ]
+  },
   "This photo could not be made small enough to send.": {
     "where": [
       "screens/chat_rich_ui.js"
@@ -14421,6 +14432,16 @@
       "max"
     ]
   },
+  "Tap to copy": {
+    "where": [
+      "screens/chat_rich_ui.js"
+    ]
+  },
+  "Spoiler: tap to show": {
+    "where": [
+      "screens/chat_rich_ui.js"
+    ]
+  },
   "Open this link?": {
     "where": [
       "screens/chat_rich_ui.js"
@@ -14437,6 +14458,41 @@
     ],
     "placeholders": [
       "site"
+    ]
+  },
+  "Formatting": {
+    "where": [
+      "screens/chat_rich_ui.js"
+    ]
+  },
+  "Bold": {
+    "where": [
+      "screens/chat_rich_ui.js"
+    ]
+  },
+  "Italic": {
+    "where": [
+      "screens/chat_rich_ui.js"
+    ]
+  },
+  "Strikethrough": {
+    "where": [
+      "screens/chat_rich_ui.js"
+    ]
+  },
+  "Monospace": {
+    "where": [
+      "screens/chat_rich_ui.js"
+    ]
+  },
+  "Spoiler": {
+    "where": [
+      "screens/chat_rich_ui.js"
+    ]
+  },
+  "Quote": {
+    "where": [
+      "screens/chat_rich_ui.js"
     ]
   },
   "That message is not here any more.": {

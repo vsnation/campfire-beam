@@ -33,11 +33,44 @@ export function forgetMedia() {
 }
 
 /** A short line quoting the message replied to (or "a message that is not here"). */
-function quote(m, msgs, nameOf) {
+/** The colour a name is drawn in (the same as its avatar's), as Telegram colours each person. */
+export function hueOf(name) {
+  let hash = 0;
+  for (const c of String(name || '')) hash = (hash * 31 + c.codePointAt(0)) >>> 0;
+  return String(hash % 8);
+}
+
+/** What a message is, in one line: its text without marks, or what it carries. */
+function oneLine(q) {
+  if (q.file) {
+    const kind = IMAGE_MIMES.includes(q.file.mime) ? t('Photo') : AUDIO_MIMES.includes(q.file.mime) ? t('Voice message') : q.file.name;
+    return q.body ? `${kind} · ${plainText(displayText(q.body))}` : kind;
+  }
+  if (q.poll) return `📊 ${q.poll.q}`;
+  if (q.tip) return `💸 ${t('BEAM sent')}`;
+  return plainText(displayText(q.body));
+}
+
+/** The message replied to, as Telegram shows it: a bar and the author in their colour, one line, a thumbnail. */
+function quote(chat, conv, m, msgs, nameOf) {
   const q = msgs.find((x) => x.id === m.re);
   const who = q ? (q.dir === 'out' ? t('You') : nameOf(q.from) || '') : '';
-  const what = q ? plainText(displayText(q.body || (q.file ? `📎 ${q.file.name}` : q.poll ? `📊 ${q.poll.q}` : ''))).slice(0, 90) : t('A message that is not here');
-  return h('div', { class: 'quote', 'data-testid': 'chat-quote', 'data-re': m.re, role: 'button', tabindex: '0' }, who ? h('strong', { text: who }) : null, h('span', { text: what }));
+  const hue = q && q.dir === 'in' ? hueOf(who.replace(/^@/, '')) : 'me';
+  const thumb = h('span', { class: 'quote-thumb hidden' });
+  if (q && q.file && q.done && IMAGE_MIMES.includes(q.file.mime)) {
+    chat.fileOf(conv, q).then((got) => {
+      if (!got || !got.mime || !IMAGE_MIMES.includes(got.mime)) return;
+      put(thumb, h('img', { src: URL.createObjectURL(new Blob([got.bytes], { type: got.mime })), alt: '' }));
+      thumb.classList.remove('hidden');
+    }, () => {});
+  }
+  const icon_ = q && q.file ? (AUDIO_MIMES.includes(q.file.mime) ? icon('mic') : IMAGE_MIMES.includes(q.file.mime) ? null : icon('file')) : null;
+  return h(
+    'div',
+    { class: 'quote', 'data-testid': 'chat-quote', 'data-re': m.re, 'data-hue': hue, role: 'button', tabindex: '0' },
+    thumb,
+    h('div', { class: 'quote-main' }, who ? h('strong', { text: who }) : null, h('span', { class: 'quote-text' }, icon_, q ? oneLine(q).slice(0, 120) : t('A message that is not here'))),
+  );
 }
 
 /** The attachment part of a bubble: photo, voice, file card, poll or BEAM sent. */
@@ -149,7 +182,7 @@ function reactionsRow(chat, conv, m, refresh) {
 
 /** Everything a message carries beyond its text, in bubble order: [quote, attachment, reactions]. */
 export function richParts(chat, conv, m, msgs, { nameOf = () => null, refresh = () => {} } = {}) {
-  return { quote: m.re ? quote(m, msgs, nameOf) : null, media: attachment(chat, conv, m, refresh), reacts: reactionsRow(chat, conv, m, refresh) };
+  return { quote: m.re ? quote(chat, conv, m, msgs, nameOf) : null, media: attachment(chat, conv, m, refresh), reacts: reactionsRow(chat, conv, m, refresh) };
 }
 
 /** A key that changes whenever what a bubble shows changes (so a cached bubble is drawn again). */
@@ -224,7 +257,8 @@ export function onHold(el, fn) {
 /** The bar above the composer while replying: what is being answered, and × to stop. */
 export function replyBar(m, nameOf, onCancel) {
   if (!m) return null;
-  return h('div', { class: 'reply-bar', 'data-testid': 'chat-reply-bar' }, icon('reply'), h('div', { class: 'main' }, h('strong', { text: m.dir === 'out' ? t('You') : nameOf(m.from) || '' }), h('span', { text: plainText(displayText(m.body || (m.file ? m.file.name : m.poll ? m.poll.q : ''))).slice(0, 80) })), h('button', { class: 'icon-btn', type: 'button', 'aria-label': t('Cancel'), onclick: onCancel }, icon('close')));
+  const who = m.dir === 'out' ? t('You') : nameOf(m.from) || '';
+  return h('div', { class: 'reply-bar', 'data-testid': 'chat-reply-bar', 'data-hue': m.dir === 'out' ? 'me' : hueOf(who.replace(/^@/, '')) }, icon('reply'), h('div', { class: 'main' }, h('strong', { text: t('Reply to {who}', { who }) }), h('span', { text: oneLine(m).slice(0, 80) })), h('button', { class: 'icon-btn', type: 'button', 'aria-label': t('Cancel'), onclick: onCancel }, icon('close')));
 }
 
 /** Sends a picked photo or file, fitted to the conversation's budget first; progress in a toast. */
@@ -369,25 +403,113 @@ export const budgetNote = (bytes) => notice('info', t('Files up to {max} can be 
 
 // ---------------------------------------------------------------- formatting, swipe, keys
 
-// Formatting as messengers write it: **bold**, __italic__ or _italic_, ~~strike~~, `code`, ```block```, and
-// links (https:// only). Drawn as text nodes and elements, never as HTML, so no message can add markup.
-const FORMAT_RE = /```([\s\S]+?)```|`([^`\n]+)`|\*\*([^*\n]+?)\*\*|__([^_\n]+?)__|(?<![\p{L}\p{N}_])_([^_\n]+?)_(?![\p{L}\p{N}_])|~~([^~\n]+?)~~|(https:\/\/[^\s<>"'`]+[^\s<>"'`.,;:!?)\]])/gu;
+// Formatting as Telegram writes it: **bold**, __italic__ or _italic_, ~~strike~~, ||spoiler||, `code`,
+// ```code block``` (```js for a language), lines starting with ">" as a quote, and https:// links; marks may sit
+// inside each other (**bold _and italic_**). Drawn as text nodes and elements, never as HTML, so no message can
+// add markup.
+const INLINE_RE = /`([^`\n]+)`|\*\*(.+?)\*\*|__(.+?)__|(?<![\p{L}\p{N}_])_([^_\n]+?)_(?![\p{L}\p{N}_])|~~(.+?)~~|\|\|(.+?)\|\||(https:\/\/[^\s<>"'`|]+[^\s<>"'`|.,;:!?)\]])/gu;
+
+function inline(text, depth = 0) {
+  const out = [];
+  let last = 0;
+  for (const m of text.matchAll(INLINE_RE)) {
+    if (m.index > last) out.push(text.slice(last, m.index));
+    const deeper = (s) => (depth < 4 ? inline(s, depth + 1) : [s]);
+    if (m[1] !== undefined) out.push(inlineCode(m[1]));
+    else if (m[2] !== undefined) out.push(h('strong', {}, ...deeper(m[2])));
+    else if (m[3] !== undefined || m[4] !== undefined) out.push(h('em', {}, ...deeper(m[3] !== undefined ? m[3] : m[4])));
+    else if (m[5] !== undefined) out.push(h('s', {}, ...deeper(m[5])));
+    else if (m[6] !== undefined) out.push(spoiler(deeper(m[6])));
+    else if (m[7] !== undefined) out.push(linkTo(m[7]));
+    last = m.index + m[0].length;
+  }
+  if (last < text.length) out.push(text.slice(last));
+  return out;
+}
+
+/** Inline code: tap to copy it, as in Telegram. */
+function inlineCode(text) {
+  const c = h('code', { class: 'tap-copy', title: t('Tap to copy'), text });
+  c.addEventListener('click', (e) => {
+    e.stopPropagation();
+    copyText(text, t('Copied'));
+  });
+  return c;
+}
+
+/** A code block: its language (when one was written) and a Copy button, the text kept as written. */
+function codeBlock(text, lang) {
+  const body = text.replace(/^\n|\n$/g, '');
+  return h(
+    'div',
+    { class: 'code-block', 'data-testid': 'chat-code-block' },
+    h('div', { class: 'code-head' }, h('span', { text: lang || t('Code') }), h('button', { class: 'code-copy', type: 'button', 'data-testid': 'chat-code-copy', onclick: (e) => {
+      e.stopPropagation();
+      copyText(body, t('Copied'));
+    } }, icon('copy'), t('Copy'))),
+    h('pre', {}, h('code', { text: body })),
+  );
+}
+
+/** A spoiler: blurred until tapped. */
+function spoiler(children) {
+  const s = h('span', { class: 'spoiler', role: 'button', tabindex: '0', 'aria-label': t('Spoiler: tap to show'), 'data-testid': 'chat-spoiler' }, ...children);
+  const show = (e) => {
+    if (s.classList.contains('shown')) return;
+    e.preventDefault();
+    e.stopPropagation();
+    s.classList.add('shown');
+    s.removeAttribute('role');
+    s.removeAttribute('aria-label');
+  };
+  s.addEventListener('click', show);
+  s.addEventListener('keydown', (e) => (e.key === 'Enter' || e.key === ' ') && show(e));
+  return s;
+}
+
+/** Lines: runs of lines starting with ">" become one quote block; the rest stays as written (with its line breaks). */
+function lines(text) {
+  const out = [];
+  const rows = text.split('\n');
+  let plain = [];
+  let quoted = [];
+  const flushPlain = () => {
+    if (plain.length) out.push(...inline(plain.join('\n')));
+    plain = [];
+  };
+  const flushQuote = () => {
+    if (quoted.length) out.push(h('div', { class: 'blockquote', 'data-testid': 'chat-blockquote' }, ...inline(quoted.join('\n'))));
+    quoted = [];
+  };
+  rows.forEach((r, i) => {
+    const q = /^>\s?(.*)$/.exec(r);
+    if (q) {
+      if (plain.length) {
+        flushPlain();
+        if (out.length && typeof out[out.length - 1] === 'string') out[out.length - 1] = out[out.length - 1].replace(/\n$/, '');
+      }
+      quoted.push(q[1]);
+    } else {
+      if (quoted.length) flushQuote();
+      plain.push(r);
+    }
+    void i;
+  });
+  flushQuote();
+  flushPlain();
+  return out;
+}
 
 /** Message text with its formatting, as nodes. */
 export function formatText(text) {
   const out = [];
   let last = 0;
-  for (const m of text.matchAll(FORMAT_RE)) {
-    if (m.index > last) out.push(text.slice(last, m.index));
-    if (m[1] !== undefined) out.push(h('pre', { class: 'code-block' }, h('code', { text: m[1].replace(/^\n|\n$/g, '') })));
-    else if (m[2] !== undefined) out.push(h('code', { text: m[2] }));
-    else if (m[3] !== undefined) out.push(h('strong', { text: m[3] }));
-    else if (m[4] !== undefined || m[5] !== undefined) out.push(h('em', { text: m[4] !== undefined ? m[4] : m[5] }));
-    else if (m[6] !== undefined) out.push(h('s', { text: m[6] }));
-    else if (m[7] !== undefined) out.push(linkTo(m[7]));
+  for (const m of text.matchAll(/```([A-Za-z0-9+#.-]{1,20}(?=\n))?\n?([\s\S]+?)```/g)) {
+    if (m.index > last) out.push(...lines(text.slice(last, m.index).replace(/\n$/, '')));
+    out.push(codeBlock(m[2], m[1] || ''));
     last = m.index + m[0].length;
   }
-  if (last < text.length) out.push(text.slice(last));
+  if (last < text.length) out.push(...lines(text.slice(last).replace(/^\n/, '')));
   return out;
 }
 
@@ -472,39 +594,74 @@ export function swipeToReply(el, onReply) {
  * Ctrl/⌘+E makes it `code`. (Enter sends and Shift+Enter starts a new line, as before.)
  */
 export function composerKeys(box, { getReply, setReply, lastMessage, onChange }) {
-  const wrap = (mark) => {
+  const wrap = (mark, end = mark) => {
     const a = box.selectionStart;
     const b = box.selectionEnd;
     const v = box.value;
-    box.value = v.slice(0, a) + mark + v.slice(a, b) + mark + v.slice(b);
+    box.value = v.slice(0, a) + mark + v.slice(a, b) + end + v.slice(b);
     box.setSelectionRange(a + mark.length, b + mark.length);
     onChange();
   };
+  // A quote: every selected line starts with "> ".
+  const quoteLines = () => {
+    const v = box.value;
+    const a = v.lastIndexOf('\n', box.selectionStart - 1) + 1;
+    const b = box.selectionEnd;
+    const part = v.slice(a, b).split('\n').map((l) => (l.startsWith('> ') ? l : `> ${l}`)).join('\n');
+    box.value = v.slice(0, a) + part + v.slice(b);
+    box.setSelectionRange(a, a + part.length);
+    onChange();
+  };
+  const MARKS = { bold: () => wrap('**'), italic: () => wrap('__'), strike: () => wrap('~~'), code: () => (box.value.slice(box.selectionStart, box.selectionEnd).includes('\n') ? wrap('```\n', '\n```') : wrap('`')), spoiler: () => wrap('||'), quote: quoteLines };
   box.addEventListener('keydown', (e) => {
     const mod = e.ctrlKey || e.metaKey;
+    const k = e.key.toLowerCase();
+    let act = null;
     if (e.key === 'Escape' && getReply()) {
       e.preventDefault();
       setReply(null);
-    } else if (e.key === 'ArrowUp' && !box.value && !mod) {
+      return;
+    }
+    if (e.key === 'ArrowUp' && !box.value && !mod) {
       const m = lastMessage();
       if (m) {
         e.preventDefault();
         setReply(m);
       }
-    } else if (mod && !e.altKey && (e.key === 'b' || e.key === 'B') && !e.shiftKey) {
-      e.preventDefault();
-      wrap('**');
-    } else if (mod && !e.altKey && (e.key === 'i' || e.key === 'I') && !e.shiftKey) {
-      e.preventDefault();
-      wrap('_');
-    } else if (mod && e.shiftKey && (e.key === 'x' || e.key === 'X')) {
-      e.preventDefault();
-      wrap('~~');
-    } else if (mod && !e.shiftKey && (e.key === 'e' || e.key === 'E')) {
-      e.preventDefault();
-      wrap('`');
+      return;
     }
+    if (!mod || e.altKey) return;
+    // Telegram's: Ctrl/⌘+B bold, +I italic, +Shift+X strike, +Shift+M monospace, +Shift+P spoiler, +Shift+. quote
+    if (!e.shiftKey && k === 'b') act = 'bold';
+    else if (!e.shiftKey && k === 'i') act = 'italic';
+    else if (e.shiftKey && k === 'x') act = 'strike';
+    else if (e.shiftKey && k === 'm') act = 'code';
+    else if (e.shiftKey && k === 'p') act = 'spoiler';
+    else if (e.shiftKey && (k === '.' || k === '>')) act = 'quote';
+    if (!act) return;
+    e.preventDefault();
+    MARKS[act]();
   });
+  // A bar over the composer while text is selected in it: the same marks, for a phone (no keyboard shortcuts).
+  const bar = h('div', { class: 'format-bar hidden', role: 'toolbar', 'aria-label': t('Formatting'), 'data-testid': 'chat-format-bar' });
+  const btn = (act, label, content) =>
+    h('button', { type: 'button', 'aria-label': label, title: label, 'data-format': act, onmousedown: (e) => e.preventDefault(), onclick: () => {
+      MARKS[act]();
+      box.focus();
+      sync();
+    } }, content);
+  bar.append(
+    btn('bold', t('Bold'), h('strong', { text: 'B' })),
+    btn('italic', t('Italic'), h('em', { text: 'I' })),
+    btn('strike', t('Strikethrough'), h('s', { text: 'S' })),
+    btn('code', t('Monospace'), h('code', { text: '</>' })),
+    btn('spoiler', t('Spoiler'), h('span', { class: 'spoiler-icon', text: '▒' })),
+    btn('quote', t('Quote'), h('span', { text: '❝' })),
+  ); // i18n-ignore: the letters and marks of the buttons are the formatting itself
+  const sync = () => bar.classList.toggle('hidden', !(document.activeElement === box && box.selectionEnd > box.selectionStart));
+  for (const ev of ['select', 'keyup', 'mouseup', 'touchend', 'input', 'blur', 'focus']) box.addEventListener(ev, () => setTimeout(sync, 0));
+  document.addEventListener('selectionchange', () => document.activeElement === box && sync());
+  return bar;
 }
 
 /** Double-tap (or double-click) a message to send this wallet's favourite reaction; again takes it back. */

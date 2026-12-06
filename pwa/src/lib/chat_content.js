@@ -200,5 +200,7 @@ export function plainText(text) {
     .replace(/\*\*([^*\n]+?)\*\*/g, '$1')
     .replace(/__([^_\n]+?)__/g, '$1')
     .replace(/(?<![\p{L}\p{N}_])_([^_\n]+?)_(?![\p{L}\p{N}_])/gu, '$1')
-    .replace(/~~([^~\n]+?)~~/g, '$1');
+    .replace(/~~([^~\n]+?)~~/g, '$1')
+    .replace(/\|\|(.+?)\|\|/g, '▒▒▒')
+    .replace(/^>\s?/gm, '');
 }

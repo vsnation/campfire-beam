@@ -315,10 +315,10 @@ export function groupThread(app, params = {}) {
     mic.classList.toggle('hidden', typed);
   };
   box.addEventListener('input', swapSend);
-  composerKeys(box, { getReply: () => replyTo, setReply: startReply, lastMessage: () => lastMsg, onChange: () => (grow(), swapSend()) });
+  const formatBar = composerKeys(box, { getReply: () => replyTo, setReply: startReply, lastMessage: () => lastMsg, onChange: () => (grow(), swapSend()) });
   put(composerIn, attachButton(app, chat, key, helpers), box, sendBtn, mic);
   swapSend();
-  const composer = h('div', { class: 'chat-composer' }, replySlot, composerIn);
+  const composer = h('div', { class: 'chat-composer' }, replySlot, formatBar, composerIn);
 
   async function load(fresh = false) {
     try {

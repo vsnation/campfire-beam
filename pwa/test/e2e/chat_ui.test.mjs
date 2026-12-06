@@ -49,6 +49,7 @@ test('a conversation: formatting, quotes, reactions, a poll; swipe to reply; the
       const c = await tx.conv(peer);
       for (let i = 0; i < 26; i++) c.msgs.push({ id: id(i + 1), dir: i % 2 ? 'out' : 'in', ts: t0 + i * 60000, body: `Message number ${i + 1}`, ...(i % 2 ? { state: 'delivered' } : {}) });
       c.msgs.push({ id: id(100), dir: 'in', ts: t0 + 30 * 60000, body: 'This is **bold**, _italic_, ~~gone~~ and `code`. See https://beam.mw/downloads.' });
+      c.msgs.push({ id: id(104), dir: 'in', ts: t0 + 30 * 60000 + 1, body: '> What the docs say\n> on two lines\nAnd **bold _with italic_** plus a ||secret||\n```js\nconst x = 1;\nconsole.log(x);\n```' });
       c.msgs.push({ id: id(101), dir: 'out', ts: t0 + 31 * 60000, body: 'Answering that', state: 'sent', re: id(100), reacts: { [peer]: '❤️' } });
       c.msgs.push({ id: id(102), dir: 'in', ts: t0 + 32 * 60000, body: '', poll: { q: 'Lunch at noon?', opts: ['Yes', 'No'], multi: false }, votes: { [peer]: [0] } });
       c.msgs.push({ id: id(103), dir: 'in', ts: t0 + 33 * 60000, body: '', file: { f: id(9), name: 'p.jpg', mime: 'image/jpeg', size: 30000, sha: 'ab'.repeat(32), n: 2 }, got: 1 });
@@ -57,7 +58,7 @@ test('a conversation: formatting, quotes, reactions, a poll; swipe to reply; the
   }, PEER);
   await page.evaluate((pk) => window.__campfire.go('chatThread', { pk, name: 'carol' }), PEER);
   await waitScreen(page, 'chatThread');
-  await page.waitForFunction(() => document.querySelectorAll('[data-testid="chat-msg"]').length === 30, null, { timeout: 30000 });
+  await page.waitForFunction(() => document.querySelectorAll('[data-testid="chat-msg"]').length === 31, null, { timeout: 30000 });
   const fmt = page.locator(`[data-msg-id="${'0'.repeat(29)}064"]`); // message 100
   assert.equal(await fmt.locator('strong').textContent(), 'bold');
   assert.equal(await fmt.locator('em').textContent(), 'italic');
@@ -69,6 +70,17 @@ test('a conversation: formatting, quotes, reactions, a poll; swipe to reply; the
   assert.match(await page.textContent(tid('chat-reacts')), /❤️/);
   assert.match(await page.textContent(tid('chat-poll')), /Lunch at noon\?.*Votes: 1/s);
   assert.match(await page.textContent(tid('chat-file-wait')), /1 of 2/);
+  // Telegram's blocks: a quote block, nesting, a spoiler (hidden until tapped), a code block with its language
+  const rich = page.locator(`[data-msg-id="${'0'.repeat(29)}068"]`); // message 104
+  assert.match(await rich.locator(tid('chat-blockquote')).textContent(), /What the docs say\non two lines/);
+  assert.equal(await rich.locator('strong em').textContent(), 'with italic');
+  assert.equal(await rich.locator(tid('chat-code-block')).locator('.code-head span').textContent(), 'js');
+  assert.match(await rich.locator(tid('chat-code-block')).locator('pre').textContent(), /const x = 1;\nconsole\.log\(x\);/);
+  const sp = rich.locator(tid('chat-spoiler'));
+  assert.equal(await sp.evaluate((e) => getComputedStyle(e).color), 'rgba(0, 0, 0, 0)', 'a spoiler is hidden');
+  await sp.scrollIntoViewIfNeeded();
+  await page.evaluate(() => document.querySelector('[data-testid="chat-spoiler"]').click());
+  assert.ok(await sp.evaluate((e) => e.classList.contains('shown')), 'tapping shows it');
   await shot(page, 'chatui-01-thread');
   // a link asks before it opens, and names where it goes
   await fmt.locator(tid('chat-link')).click();
@@ -99,6 +111,41 @@ test('a conversation: formatting, quotes, reactions, a poll; swipe to reply; the
   await page.waitForSelector(tid('chat-reply-bar'), { timeout: 5000 });
   assert.match(await page.textContent(tid('chat-reply-bar')), /bold/);
   await shot(page, 'chatui-04-swipe-reply');
+  // the formatting bar while text is selected in the box (the box is enabled for this check)
+  await page.evaluate(() => {
+    const b = document.querySelector('[data-testid="chat-compose"]');
+    b.disabled = false;
+    b.focus();
+    b.value = 'make this bold';
+    b.setSelectionRange(5, 9);
+    b.dispatchEvent(new Event('select'));
+  });
+  await page.waitForSelector(`${tid('chat-format-bar')}:not(.hidden)`, { timeout: 5000 });
+  const barFit = await page.evaluate(() => {
+    const bar = document.querySelector('[data-testid="chat-format-bar"]');
+    const bs = [...bar.querySelectorAll('button')].map((b) => { const r = b.getBoundingClientRect(); return [Math.round(r.left), Math.round(r.right), getComputedStyle(b).minWidth, getComputedStyle(b).flex]; });
+    const r = bar.getBoundingClientRect();
+    return { vw: window.innerWidth, bar: [Math.round(r.left), Math.round(r.right), getComputedStyle(bar).display, getComputedStyle(bar.parentElement).width], bs };
+  });
+  const wide = await page.evaluate(() => {
+    const vw = document.documentElement.clientWidth;
+    const out = [];
+    for (const el of document.querySelectorAll('body *')) {
+      const r = el.getBoundingClientRect();
+      if (r.width && r.right > 390.5) out.push(`${el.tagName.toLowerCase()}.${[...el.classList].join('.')}[${Math.round(r.left)},${Math.round(r.right)}]`);
+    }
+    return { vw, scrollW: document.documentElement.scrollWidth, out: out.slice(0, 12) };
+  });
+  assert.equal(wide.scrollW, wide.vw, `the chat is wider than the phone: ${JSON.stringify(wide)}`);
+  assert.ok(barFit.bs.every((b) => b[1] <= barFit.bar[1]), `the formatting bar's buttons overflow it: ${JSON.stringify(barFit)}`);
+  await shot(page, 'chatui-04b-format-bar');
+  await page.click(`${tid('chat-format-bar')} [data-format="bold"]`);
+  assert.equal(await page.inputValue(tid('chat-compose')), 'make **this** bold');
+  await page.evaluate(() => {
+    const b = document.querySelector('[data-testid="chat-compose"]');
+    b.value = '';
+    b.blur();
+  });
   // the menu: reactions and actions
   await page.locator('[data-testid="chat-msg"]', { hasText: 'Message number 3' }).click({ button: 'right' });
   await page.waitForSelector(tid('chat-react-pick'));
@@ -114,5 +161,5 @@ test('a conversation: formatting, quotes, reactions, a poll; swipe to reply; the
   assert.ok(await page.locator(tid('chat-react-pick')).first().isVisible(), 'choosing a favourite does not react or close the menu');
   await shot(page, 'chatui-05-menu');
   await page.click(tid('chat-delete-msg'));
-  await page.waitForFunction(() => document.querySelectorAll('[data-testid="chat-msg"]').length === 29, null, { timeout: 10000 });
+  await page.waitForFunction(() => document.querySelectorAll('[data-testid="chat-msg"]').length === 30, null, { timeout: 10000 });
 });
