@@ -596,12 +596,12 @@ export function chatThread(app, params = {}) {
       const re = replyTo ? replyTo.id : null;
       startReply(null);
       box.value = '';
-      grow();
+      box.dispatchEvent(new Event('input')); // the height and the send/mic switch follow
       return startTip(app, pk, peer, tip.amount, tip.aid, re);
     }
     if (text == null) {
       box.value = '';
-      grow();
+      box.dispatchEvent(new Event('input')); // the height and the send/mic switch follow
     }
     const re = replyTo && text == null ? replyTo.id : null;
     if (re) startReply(null);

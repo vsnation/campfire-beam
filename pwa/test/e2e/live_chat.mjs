@@ -65,7 +65,10 @@ async function readyToSend(p, label, timeoutMs = 30 * 60000) {
   const t0 = Date.now();
   for (;;) {
     await awake(p);
-    if (await p.evaluate(() => Boolean(window.__campfire.running() && window.__campfire.sync().canSend)).catch(() => false)) return;
+    if (await p.evaluate(() => Boolean(window.__campfire.running() && window.__campfire.sync().canSend)).catch(() => false)) {
+      log(`${label}: ready, ${(await total(p, 0)).available} groth available`);
+      return;
+    }
     if (Date.now() - t0 > timeoutMs) throw new Error(`${label}: not able to send after ${Math.round(timeoutMs / 60000)} min`);
     await sleep(10000);
   }
