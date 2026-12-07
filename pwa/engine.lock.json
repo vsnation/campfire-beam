@@ -4,8 +4,8 @@
   "build_script": "scripts/beam/wasm/build_wasm.sh",
   "rules_signature_contains": "3928666-96df3f33ee02ad9e",
   "files": {
-    "wasm-client.js": "003ee399db55d5b6dd49ef5a4ef098f2765d956addbf9796bbf0d51c2898e6f0",
-    "wasm-client.wasm": "d6ff0ba84c23a6cdb7fdbfd3a57596cd948af276ad0df3f894b5238b8846b67d",
+    "wasm-client.js": "6475384510c9ab6510bb931456918bea4e2f01684c371f4c8384daf44339a6f8",
+    "wasm-client.wasm": "aec1c2f0fc21cb1f41f02e60672991c8c3867ab6b708718e33185a324eadc2c8",
     "wasm-client.worker.js": "eff6668e83689221c3515bd0b29bf9db9a1c8067a73213be4abe142f396a4e0e"
   },
   "patches": [
@@ -25,6 +25,9 @@
     "scripts/beam/wasm/patches/0115-wasm-messages-size-and-depth.patch",
     "scripts/beam/wasm/patches/0116-wasm-reserve-messages-key.patch",
     "scripts/beam/wasm/patches/0117-wasm-validate-address-per-app.patch",
-    "scripts/beam/wasm/patches/0118-wasm-messages-cleanup-and-send-from.patch"
+    "scripts/beam/wasm/patches/0118-wasm-messages-cleanup-and-send-from.patch",
+    "scripts/beam/wasm/patches/0119-wasm-log-never-waits.patch",
+    "scripts/beam/wasm/patches/0120-wasm-no-stdout-from-engine.patch",
+    "scripts/beam/wasm/patches/0121-wasm-api-answer-after-stop.patch"
   ]
 }

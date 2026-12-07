@@ -8,7 +8,7 @@ import test, { before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { randomBytes } from 'node:crypto';
 import { startServer, launch, waitScreen, sleep } from './harness.mjs';
-import { createWallet, waitHome, unlockWithPassword } from './flows.mjs';
+import { createWallet, waitHome, landedAfterReload } from './flows.mjs';
 
 const PORT = Number(process.env.CAMPFIRE_BACKHS_PORT || 8789);
 const PASSWORD = `backhs-${randomBytes(6).toString('hex')}`;
@@ -60,7 +60,7 @@ test('in a Home Screen app a Back steps through the screens and stays on Wallet,
   // A reload (an update, a lock in another tab) leaves the page before it in the history: a Back on
   // Wallet must not reach it.
   await page.reload();
-  await unlockWithPassword(page, PASSWORD);
+  assert.equal(await landedAfterReload(page), 'open', 'a reload within the auto-lock time keeps it open');
   await waitHome(page, { timeout: 15 * 60000 });
   await page.mouse.click(5, 400);
   await sleep(300);

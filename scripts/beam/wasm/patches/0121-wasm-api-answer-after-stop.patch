@@ -1,0 +1,82 @@
+--- a/wasmclient/wasmclient.cpp
++++ b/wasmclient/wasmclient.cpp
+@@ -138,11 +138,17 @@
+ 
+     void SendResult(const json& result)
+     {
+-        postFunctionToClientContext([this, sp = shared_from_this(), result]()
++        // Beam PWA (wasm patch 0121): hold the client weakly. A strong reference queued here during a stop kept
++        // the client alive past onStopped, whose Assert(use_count() == 1) is on in release builds and aborts the
++        // page. ProcessMessageOnMainThread already drops messages for a client that is gone.
++        postFunctionToClientContext([wp = weak_from_this(), result]()
+         {
+-            if (m_CbHandler)
++            if (auto sp = wp.lock())
+             {
+-                m_CbHandler->OnResult(result);
++                if (sp->m_CbHandler)
++                {
++                    sp->m_CbHandler->OnResult(result);
++                }
+             }
+         });
+     }
+@@ -429,7 +435,15 @@
+ 
+     void sendAPIResponse(const json& result) override
+     {
+-        m_Client->SendResult(result);
++        // Beam PWA (wasm patch 0121): called on the wallet thread, while StopWallet moves m_Client away on the
++        // main thread. Reading m_Client here raced with that move: an answer arriving during a lock used a moved
++        // or half-moved pointer (shared_from_this on a dead object threw, or garbage reached the main thread's
++        // queue: "memory access out of bounds"). m_ClientWeak is set once before the wallet thread starts and
++        // never changed while it runs; an answer after the client is gone is dropped.
++        if (auto client = m_ClientWeak.lock())
++        {
++            client->SendResult(result);
++        }
+     }
+ 
+     uint32_t AddCallback(val&& callback)
+@@ -731,18 +745,21 @@
+             BEAM_LOG_ERROR() << "Client is not running";
+             return;
+         }
+-        m_Client->getAsync()->makeIWTCall([this, request]()
++        // Beam PWA (wasm patch 0121): the client pointer is taken here, on the main thread. Reading m_Client inside
++        // the lambda (wallet thread) raced with StopWallet moving it away. The wallet thread holds the client alive
++        // until it has run every queued call, so the raw pointer stays valid for this call.
++        m_Client->getAsync()->makeIWTCall([this, client = m_Client.get(), request]()
+         {
+             if (!m_WalletApi)
+             {
+                 ApiInitData initData;
+-                initData.walletDB = m_Client->GetWalletDB();
+-                initData.wallet = m_Client->getWallet();
++                initData.walletDB = client->GetWalletDB();
++                initData.wallet = client->getWallet();
+                 // Campfire: without the node network the API cannot report
+                 // ev_connection_changed (V61Api::fillConnectionState throws on a
+                 // null _network). wallet-api passes it; this runs on the wallet
+                 // thread, after the client created its NodeNetwork.
+-                initData.nodeNetwork = m_Client->getNodeNetwork();
++                initData.nodeNetwork = client->getNodeNetwork();
+                 m_WalletApi = IWalletApi::CreateInstance(ApiVerCurrent, *this, initData);
+             }
+ 
+@@ -791,6 +808,7 @@
+             };
+ 
+             m_Client = std::make_shared<WalletClient2>(m_Rules, dbFunc, m_Node, m_Reactor);
++            m_ClientWeak = m_Client; // Beam PWA (wasm patch 0121): what the wallet thread may use
+             m_Client->SetHandler(this);
+ 
+             auto additionalTxCreators = std::make_shared<std::unordered_map<TxType, BaseTransaction::Creator::Ptr>>();
+@@ -1324,6 +1342,7 @@
+     std::unique_ptr<val> m_ApproveContractInfoHandler;
+     std::unique_ptr<val> m_RecoveryCallback;
+     WalletClient2::Ptr m_Client;
++    std::weak_ptr<WalletClient2> m_ClientWeak; // Beam PWA (wasm patch 0121): read on the wallet thread
+     IWalletApi::Ptr m_WalletApi;
+     bool m_Headless = false;
+     bool m_BodyRequests = true; // Campfire: upstream behaviour unless the app opts out

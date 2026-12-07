@@ -85,6 +85,21 @@ after(async () => {
   if (tmp) rmSync(tmp, { recursive: true, force: true });
 });
 
+/**
+ * After a reload: since 0.2.32 a reload within the auto-lock time opens the wallet again without the password
+ * (lib/session_resume.js); the password screen means it did not. Returns which one it was, unlocked either way.
+ */
+async function afterReload(page) {
+  // the password screen, or the wallet open again on the screen it was on (lib/session_resume.js ROUTES)
+  const opened = () => document.getElementById('app')?.dataset.screen === 'unlock' || Boolean(window.__campfire && window.__campfire.running() && document.getElementById('app')?.dataset.screen);
+  await page.waitForFunction(opened, null, { timeout: 60000 });
+  const was = await page.evaluate(() => (document.getElementById('app').dataset.screen === 'unlock' ? 'unlock' : 'open'));
+  if (was === 'unlock') await unlockWithPassword(page, PASSWORD);
+  else await page.evaluate(() => window.__campfire.go('home'));
+  await waitScreen(page, 'home', 60000);
+  return was;
+}
+
 test('(a) first load: cross-origin isolated, verified copy installed, CSP clean', { timeout: 120000 }, async () => {
   await page.goto(srv.url);
   await waitScreen(page, 'welcome', 60000);
@@ -191,8 +206,8 @@ test('(e) reload: the wallet and its addresses persist', { timeout: 240000 }, as
   assert.ok(before.length >= 1);
   const resp = await page.reload();
   assert.equal(resp.fromServiceWorker(), true, 'second load is served from the verified cache');
-  await unlockWithPassword(page, PASSWORD);
-  await waitScreen(page, 'home', 60000);
+  // a reload moments after use keeps the wallet open: no password (0.2.32)
+  assert.equal(await afterReload(page), 'open', 'a reload within the auto-lock time opens the wallet again without the password');
   const after = await page.evaluate(() => window.__campfire.addresses());
   assert.deepEqual(after, before);
   await waitSynced(page, 180000);
@@ -301,7 +316,7 @@ test('(g1) the verified copy works without the server (cache only)', { timeout: 
   pointLive(empty);
   const resp = await page.reload();
   assert.equal(resp.fromServiceWorker(), true);
-  await waitScreen(page, 'unlock', 60000);
+  await afterReload(page);
   await shot(page, 'e2e-26-offline-cache-unlock');
   assert.equal(await servedVersion(), V0);
   pointLive(join(PWA, 'dist'));
@@ -311,18 +326,15 @@ test('(g2) a signed update is staged, but applied only after "Update"', { timeou
   const v2 = build(V1, join(tmp, 'v2'));
   pointLive(v2);
   await page.reload();
-  await unlockWithPassword(page, PASSWORD);
-  await waitScreen(page, 'home', 60000);
+  await afterReload(page);
   await openSettingsAndCheckUpdates();
   await page.waitForSelector(tid('update-apply-sheet'), { timeout: 120000 });
   await shot(page, 'e2e-27-update-ready');
   // Staged and verified, still not in use: a reload keeps serving V0.
   assert.equal(await servedVersion(), V0);
   await page.reload();
-  await waitScreen(page, 'unlock', 60000);
+  await afterReload(page);
   assert.equal(await servedVersion(), V0);
-  await unlockWithPassword(page, PASSWORD);
-  await waitScreen(page, 'home', 60000);
   await openSettingsAndCheckUpdates();
   await page.waitForSelector(tid('update-apply-sheet'), { timeout: 120000 });
   await Promise.all([page.waitForEvent('load', { timeout: 60000 }), page.click(tid('update-apply-sheet'))]);
@@ -361,10 +373,9 @@ test('(g3) a tampered update and a wrongly signed update are refused; the app st
 });
 
 test('password change, Face ID off, and delete from this device', { timeout: 240000 }, async () => {
-  // We are on V1 at the unlock screen after (g3).
+  // We are on V1 after (g3).
   await page.reload();
-  await unlockWithPassword(page, PASSWORD);
-  await waitScreen(page, 'home', 60000);
+  await afterReload(page);
   const NEW_PASSWORD = `${PASSWORD}-new`;
   await page.evaluate(() => window.__campfire.go('changePassword'));
   await waitScreen(page, 'changePassword');

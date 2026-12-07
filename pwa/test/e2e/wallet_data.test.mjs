@@ -366,7 +366,12 @@ test('B: the same 12 words in a fresh browser: garbage and another wallet’s fi
   await page.click(tid('data-done'));
   assert.ok(!(await snapshot(page)).txs.some((x) => x.txId === s.evilId), 'never reached the wallet');
 
-  // Saved in the browser's storage: a reload and unlock still has it.
+  // Saved in the browser's storage: a reload and unlock still has it. Since 0.2.32 a reload keeps an open wallet
+  // open (lib/session_resume.js): lock first, so the engine starts again from what was saved.
+  await page.evaluate(() => window.__campfire.go('home'));
+  await waitScreen(page, 'home');
+  await page.click(tid('lock'));
+  await waitScreen(page, 'unlock');
   await page.reload();
   await waitScreen(page, 'unlock', 60000);
   if (!(await page.isVisible(tid('unlock-pw')))) await page.click(tid('use-password'));
@@ -389,6 +394,8 @@ test('a small phone (375x667): each sheet’s main button is on screen without s
   await createWallet(page, { password: PASSWORD });
   await waitHome(page, { timeout: 5 * 60000 });
   const inView = async (id) => {
+    // Since 0.2.29 sheets slide up (app.css sheet-in): measure where it comes to rest.
+    await page.waitForFunction(() => document.getAnimations().every((a) => a.playState !== 'running'));
     const b = await page.locator(tid(id)).boundingBox();
     return Boolean(b) && b.y >= 0 && b.y + b.height <= 667;
   };

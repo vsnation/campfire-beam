@@ -1,6 +1,6 @@
 {
   "name": "beam-campfire-pwa",
-  "version": "0.2.32",
+  "version": "0.2.33",
   "private": true,
   "description": "Beam PWA: an iOS-first web wallet for BEAM Privacy built on BEAM's own WebAssembly wallet engine.",
   "license": "GPL-3.0-only",
@@ -14,7 +14,8 @@
     "serve": "node tools/serve.mjs",
     "check-deploy": "node tools/check_deploy.mjs",
     "test": "node --test test/unit/*.test.mjs",
-    "e2e": "node tools/stage_engine.mjs && node tools/build.mjs && node --test --test-concurrency=1 test/e2e/e2e.test.mjs test/e2e/import.test.mjs",
+    "e2e": "node tools/stage_engine.mjs && node tools/build.mjs && node --test --test-concurrency=1 test/e2e/e2e.test.mjs test/e2e/import.test.mjs test/e2e/engine_log_lock.test.mjs",
+    "e2e:engine-log-lock": "node tools/stage_engine.mjs && node --test --test-concurrency=1 test/e2e/engine_log_lock.test.mjs",
     "e2e:import": "node tools/stage_engine.mjs && node --test --test-concurrency=1 test/e2e/import.test.mjs",
     "e2e:offline": "node tools/stage_engine.mjs && node --test --test-concurrency=1 test/e2e/offline.test.mjs",
     "e2e:pages": "node tools/stage_engine.mjs && node --test --test-concurrency=1 test/e2e/pages.test.mjs",

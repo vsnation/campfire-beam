@@ -11,7 +11,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { startServer, launch, recordedPage, waitScreen, shot, sleep, foreignHosts, PWA, SHOTS } from './harness.mjs';
-import { createWallet, waitHome, unlockWithPassword } from './flows.mjs';
+import { createWallet, waitHome, unlockWithPassword, lock } from './flows.mjs';
 
 const PORT = 8828;
 const tid = (id) => `[data-testid="${id}"]`;
@@ -108,7 +108,8 @@ test('Settings -> Theme: Dark by default with BEAM; Light and Like this device a
   assert.equal(await page.evaluate(() => getComputedStyle(document.documentElement).colorScheme), 'light', 'native controls light too');
   await shot(page, 'theme-02-settings-beam-light-on-dark-device');
 
-  // Kept: after a reload (the wallet locks), the unlock screen is already light.
+  // Kept: locked, then a reload: the unlock screen is already light. (A reload alone keeps the wallet open.)
+  await lock(page);
   await page.reload();
   await waitScreen(page, 'unlock', 120000);
   assert.equal(await bg(), BEAM_LIGHT_BG);
@@ -150,6 +151,7 @@ test('Settings -> Colours: BEAM by default; Campfire red at once; a theme nobody
 
   // No theme picked: Campfire red follows the device, and BEAM comes back dark.
   await page.evaluate(() => localStorage.removeItem('campfire-theme'));
+  await lock(page);
   await page.reload();
   await waitScreen(page, 'unlock', 120000);
   assert.equal(await bg(), LIGHT_BG);
@@ -164,6 +166,7 @@ test('Settings -> Colours: BEAM by default; Campfire red at once; a theme nobody
   assert.deepEqual(await page.evaluate(() => [localStorage.getItem('campfire-skin'), localStorage.getItem('campfire-theme')]), [null, null], 'the default leaves nothing saved');
   assert.deepEqual(await bars(), ['#04325a', '#04325a']);
   await shot(page, 'theme-04-settings-beam-dark');
+  await lock(page);
   await page.reload();
   await waitScreen(page, 'unlock', 120000);
   assert.equal(await bg(), BEAM_DARK_BG);

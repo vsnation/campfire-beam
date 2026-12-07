@@ -120,6 +120,15 @@ async function oneClickRoute(route) {
 }
 
 // ------------------------------------------------------------------ Ethereum
+/** ABI (bool,bytes)[] of n results, each success with one zero word: what Multicall3.aggregate3 returns. */
+function aggregate3Zeros(n) {
+  const w = (x) => BigInt(x).toString(16).padStart(64, '0');
+  let out = w(32) + w(n);
+  for (let i = 0; i < n; i++) out += w(n * 32 + i * 128);
+  for (let i = 0; i < n; i++) out += w(1) + w(64) + w(32) + w(0);
+  return `0x${out}`;
+}
+
 async function stackRoute(route) {
   const req = route.request();
   const url = new URL(req.url());
@@ -137,7 +146,12 @@ async function stackRoute(route) {
   const answer = (c) => {
     const result = { eth_chainId: '0x1', net_version: '1', eth_blockNumber: '0x18e1a00', eth_getBalance: '0x0', eth_gasPrice: '0x3b9aca00', eth_maxPriorityFeePerGas: '0x3b9aca00', eth_getTransactionCount: '0x0', eth_getCode: '0x' }[c.method];
     if (result !== undefined) return { jsonrpc: '2.0', id: c.id, result };
-    if (c.method === 'eth_call') return { jsonrpc: '2.0', id: c.id, result: `0x${'0'.repeat(64)}` };
+    if (c.method === 'eth_call') {
+      // Multicall3.aggregate3 (lib/eth/rpc.js multicall): every call succeeds and answers one zero word
+      const data = String((c.params && c.params[0] && c.params[0].data) || '');
+      if (data.startsWith('0x82ad56cb')) return { jsonrpc: '2.0', id: c.id, result: aggregate3Zeros(parseInt(data.slice(10 + 64, 10 + 128), 16)) };
+      return { jsonrpc: '2.0', id: c.id, result: `0x${'0'.repeat(64)}` };
+    }
     if (c.method === 'eth_getBlockByNumber') return { jsonrpc: '2.0', id: c.id, result: { number: '0x18e1a00', timestamp: `0x${Math.floor(Date.now() / 1000).toString(16)}`, baseFeePerGas: '0x3b9aca00', hash: `0x${'11'.repeat(32)}` } };
     return { jsonrpc: '2.0', id: c.id, error: { code: -32601, message: 'not in this stand-in' } };
   };

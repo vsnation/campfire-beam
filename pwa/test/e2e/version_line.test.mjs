@@ -139,6 +139,9 @@ test('Unlock: the same line after a reload; Unlock still in sight on a small pho
   await createWallet(page, { password: `ver-${Math.random().toString(36).slice(2, 10)}` });
   await waitHome(page);
   assert.equal(await page.$(tid('app-version')), null, 'not on Home: only before a wallet is open');
+  // Since 0.2.32 a reload keeps an open wallet open (lib/session_resume.js): lock first, so the reload shows Unlock.
+  await page.click(tid('lock'));
+  await waitScreen(page, 'unlock');
   await page.reload();
   await waitScreen(page, 'unlock', 120000);
   const l = await lineAtBottom();

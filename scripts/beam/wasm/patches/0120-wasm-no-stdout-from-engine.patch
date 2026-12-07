@@ -1,0 +1,164 @@
+--- a/utility/thread.h
++++ b/utility/thread.h
+@@ -17,6 +17,11 @@
+ #include <mutex>
+ #include <condition_variable>
+ #include "helpers.h"
++#ifdef __EMSCRIPTEN__
++#include <emscripten/em_asm.h>
++#include <cstdlib>
++#include <cstring>
++#endif
+ 
+ namespace beam
+ {
+@@ -64,6 +69,25 @@
+ 		size_t GetPoolSize() const
+ 		{
+ 			return m_Threads.size();
++		}
++
++		// Beam PWA (wasm patch 0120): never std::cout from a pool thread in the wasm build. Its stdout write waits
++		// for the page's main thread while holding the stdout lock; a main-thread write at that moment waits for
++		// the lock: both stop for good (the 0.2.32 freeze; logger case fixed by 0119). Handed over, never waited for.
++		static void Print(const char* a, const char* b)
++		{
++#ifdef __EMSCRIPTEN__
++			size_t na = strlen(a), nb = b ? strlen(b) : 0;
++			char* s = static_cast<char*>(malloc(na + nb + 1));
++			if (!s)
++				return;
++			memcpy(s, a, na);
++			memcpy(s + na, b, nb);
++			s[na + nb] = 0;
++			MAIN_THREAD_ASYNC_EM_ASM({ var t = UTF8ToString($0); _free($0); out(t); }, s);
++#else
++			std::cout << a << (b ? b : "") << std::endl;
++#endif
+ 		}
+ 
+ 	private:
+@@ -88,11 +112,11 @@
+ 				}
+ 				catch (const std::exception& ex)
+ 				{
+-					std::cout << "Exception: " << ex.what() << std::endl;
++					Print("Exception: ", ex.what());
+ 				}
+ 				catch (...)
+ 				{
+-					std::cout << "Exception"<< std::endl;
++					Print("Exception", "");
+ 				}
+ 			}
+ 		}
+--- a/wallet/core/contract_transaction.cpp
++++ b/wallet/core/contract_transaction.cpp
+@@ -408,10 +408,21 @@
+                 assert(m_pBuilder);
+ 
+                 m_Err = !!pExc;
++#ifdef __EMSCRIPTEN__
++                // Beam PWA (wasm patch 0120): never std::cout here. A pthread's stdout write waits for the page's
++                // main thread while holding the stdout lock; a main-thread write at that moment waits for that lock:
++                // both stop for good (the 0.2.32 freeze, logger case fixed by 0119). The logger hands lines over
++                // without waiting.
+                 if (pExc)
++                    BEAM_LOG_INFO() << "Shader exec error: " << pExc->what();
++                else
++                    BEAM_LOG_INFO() << "Shader output: " << m_Out.str();
++#else
++                if (pExc)
+                     std::cout << "Shader exec error: " << pExc->what() << std::endl;
+                 else
+                     std::cout << "Shader output: " << m_Out.str() << std::endl;
++#endif
+ 
+                 m_pBuilder->m_Tx.UpdateAsync();
+                 m_pBuilder = nullptr;
+--- a/wallet/core/contracts/shaders_manager.cpp
++++ b/wallet/core/contracts/shaders_manager.cpp
+@@ -150,9 +150,17 @@
+             return;
+         }
+ 
++#ifdef __EMSCRIPTEN__
++        // Beam PWA (wasm patch 0120): never std::cout here. A pthread's stdout write waits for the page's
++        // main thread while holding the stdout lock; a main-thread write at that moment waits for that lock:
++        // both stop for good (the 0.2.32 freeze, logger case fixed by 0119). The logger hands lines over
++        // without waiting.
++        BEAM_LOG_INFO() << szPrefix << std::string((const char*) b.p, b.n);
++#else
+         std::cout << szPrefix;
+         std::cout.write((const char*) b.p, b.n);
+         std::cout << std::endl;
++#endif
+     }
+ 
+     Blob ManagerStdInWallet::get_StoreName()
+--- a/wallet/core/wallet.cpp
++++ b/wallet/core/wallet.cpp
+@@ -2315,9 +2315,17 @@
+         case Shaders::Stream::Error: szPrefix = "error"; break;
+         }
+ 
++#ifdef __EMSCRIPTEN__
++        // Beam PWA (wasm patch 0120): never std::cout here. A pthread's stdout write waits for the page's
++        // main thread while holding the stdout lock; a main-thread write at that moment waits for that lock:
++        // both stop for good (the 0.2.32 freeze, logger case fixed by 0119). The logger hands lines over
++        // without waiting.
++        BEAM_LOG_INFO() << "Widget " << m_Key << " " << szPrefix << ": " << std::string((const char*) b.p, b.n);
++#else
+         std::cout << "Widget " << m_Key << " " << szPrefix << ": ";
+         std::cout.write((const char*) b.p, b.n);
+         std::cout << std::endl;
++#endif
+     }
+ 
+     void Wallet::getUtxoProof(const Coin& coin)
+--- a/wallet/core/wallet_db.cpp
++++ b/wallet/core/wallet_db.cpp
+@@ -7453,8 +7453,15 @@
+ 
+                 if (bSuccess)
+                 {
++                    // Beam PWA (wasm patch 0120): no stdout from the wallet thread (see utility/thread.h). The details
++                    // (addresses, amount) go to the debug log, which the browser build does not keep.
++#ifdef __EMSCRIPTEN__
++                    BEAM_LOG_DEBUG() << "Payment tx details:\n" << pi.to_string(walletDB);
++                    BEAM_LOG_DEBUG() << "Sender address own ID: " << nAddrOwnID;
++#else
+                     std::cout << "Payment tx details:\n" << pi.to_string(walletDB) << "\n";
+                     std::cout << "Sender address own ID: " << nAddrOwnID << std::endl;
++#endif
+ 
+                     Serializer ser;
+                     ser & pi;
+@@ -7511,7 +7518,13 @@
+                     }
+                     pi.m_HideAssetAlways = ((pi.m_AssetID == Asset::s_InvalidID) && nestedKernel.m_Txo.m_pAsset);
+                     pi.RestoreKernelID();
++                    // Beam PWA (wasm patch 0120): no stdout from the wallet thread (see utility/thread.h). The details
++                    // (addresses, amount) go to the debug log, which the browser build does not keep.
++#ifdef __EMSCRIPTEN__
++                    BEAM_LOG_DEBUG() << "Payment tx details:\n" << pi.to_string(walletDB);
++#else
+                     std::cout << "Payment tx details:\n" << pi.to_string(walletDB) << std::endl;
++#endif
+ 
+                     Serializer ser;
+                     ser & pi;
+@@ -7539,7 +7552,13 @@
+                         return false;
+                     }
+ 
++                    // Beam PWA (wasm patch 0120): no stdout from the wallet thread (see utility/thread.h). The details
++                    // (addresses, amount) go to the debug log, which the browser build does not keep.
++#ifdef __EMSCRIPTEN__
++                    BEAM_LOG_DEBUG() << "Payment tx details:\n" << pi.to_string(wdb) << "Verified.";
++#else
+                     std::cout << "Payment tx details:\n" << pi.to_string(wdb) << "Verified." << std::endl;
++#endif
+ 
+                     return true;
+                 }

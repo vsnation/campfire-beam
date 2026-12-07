@@ -23,7 +23,7 @@ import { randomBytes } from 'node:crypto';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { PWA, startServer, launch, recordedPage, shot, waitScreen, foreignHosts, waitHeightNearExplorer, sleep, SHOTS, NODE_HOSTS } from './harness.mjs';
-import { waitHome, waitSynced, unlockWithPassword, skipsIpNotice } from './flows.mjs';
+import { waitHome, waitSynced, unlockWithPassword, skipsIpNotice, landedAfterReload } from './flows.mjs';
 import { makeWalletDb, cliVersion, sha256File, openWithCli, WANT_CORE, BEAM_CLI } from './walletdb.mjs';
 import { IMPORT_PROBLEM, NO_PHRASE_NOTICE } from '../../src/lib/wallet_file.js';
 
@@ -331,7 +331,7 @@ test('lock -> wrong password refused -> the file\'s password unlocks; a reload k
   await waitSynced(page, 180000);
   const resp = await page.reload();
   assert.equal(resp.fromServiceWorker(), true, 'served from the verified copy');
-  await unlockWithPassword(page, wdb.password);
+  assert.equal(await landedAfterReload(page), 'open', 'a reload within the auto-lock time keeps it open');
   await waitScreen(page, 'home', 60000);
   await waitSynced(page, 180000);
   assert.deepEqual(await page.evaluate(() => window.__campfire.addresses()), before, 'same addresses after a reload');

@@ -1,7 +1,7 @@
 // New-message cards and the unread count (lib/chat_news.js): when a card may show, what it says, the badge.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mayAnnounce, convOfRoute, badgeText, cardFor, news, setNewsHandlers, noteArrived, refreshUnread, CALM_SCREENS } from '../../src/lib/chat_news.js';
+import { mayAnnounce, convOfRoute, badgeText, cardFor, news, setNewsHandlers, noteArrived, refreshUnread, CALM_SCREENS, watcherReads, RECHECK_UNNAMED_MS, RECHECK_UNNAMED_CHATS_MS } from '../../src/lib/chat_news.js';
 
 const BOB = 'a'.repeat(66);
 const ANN = 'b'.repeat(66);
@@ -74,4 +74,26 @@ test('the count tells its listeners only when it changes; arrivals and reads rea
   setNewsHandlers();
   refreshUnread();
   assert.deepEqual(got, [['arrived', 2], ['refresh']]);
+});
+
+test('Home reads messages only for a wallet that has, or may have, an @name', () => {
+  const now = 1_800_000_000_000;
+  const made = { id: 'w1' };
+  // made here, never in Messages: no name possible, nothing read (Home of a new wallet costs the engine nothing)
+  assert.equal(watcherReads({ hint: null, record: made, hasChats: false, now }), false);
+  // Messages opened here (every wallet that took a name here did): read, and the answer becomes the hint
+  assert.equal(watcherReads({ hint: null, record: made, hasChats: true, now }), true);
+  // restored or imported: its words may hold a name taken elsewhere
+  assert.equal(watcherReads({ hint: null, record: { id: 'w2', restored: true }, hasChats: false, now }), true);
+  assert.equal(watcherReads({ hint: null, record: { id: 'w3', imported: true }, hasChats: false, now }), true);
+  // named: always read
+  assert.equal(watcherReads({ hint: { named: true, at: now - 10 * RECHECK_UNNAMED_MS }, record: made, hasChats: false, now }), true);
+  // seen without a name: not again until a day later; with chats here, an hour later (a registration may have
+  // been waiting to confirm)
+  assert.equal(watcherReads({ hint: { named: false, at: now - 1000 }, record: made, hasChats: false, now }), false);
+  assert.equal(watcherReads({ hint: { named: false, at: now - RECHECK_UNNAMED_MS - 1 }, record: made, hasChats: false, now }), true);
+  assert.equal(watcherReads({ hint: { named: false, at: now - 1000 }, record: made, hasChats: true, now }), false);
+  assert.equal(watcherReads({ hint: { named: false, at: now - RECHECK_UNNAMED_CHATS_MS - 1 }, record: made, hasChats: true, now }), true);
+  // dated in the future (the clock was wrong when it was written): looked at again
+  assert.equal(watcherReads({ hint: { named: false, at: now + 3600000 }, record: made, hasChats: false, now }), true);
 });

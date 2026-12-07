@@ -106,7 +106,24 @@ export async function unlockWithPassword(page, password) {
   await page.click(tid('unlock-submit'));
 }
 
+/**
+ * After a reload: the password screen, or the wallet open again on the screen it was on (a reload within the
+ * auto-lock time keeps it open, lib/session_resume.js). Returns 'unlock' or 'open'.
+ */
+export async function landedAfterReload(page, timeout = 60000) {
+  await page.waitForFunction(() => {
+    const s = document.getElementById('app')?.dataset.screen;
+    return s === 'unlock' || Boolean(s && window.__campfire && window.__campfire.running());
+  }, null, { timeout });
+  return page.evaluate(() => (document.getElementById('app').dataset.screen === 'unlock' ? 'unlock' : 'open'));
+}
+
 export async function lock(page) {
+  // the Lock button is on Home (and Ethereum Home): go there first from any other screen
+  if (!(await page.isVisible(tid('lock')))) {
+    await page.evaluate(() => window.__campfire.go('home'));
+    await waitScreen(page, 'home', 60000);
+  }
   await page.click(tid('lock'));
   await waitScreen(page, 'unlock');
 }

@@ -136,7 +136,12 @@ async function openDappsScreen() {
 
 async function reloadAndUnlock() {
   await page.reload();
-  await unlockWithPassword(page, password);
+  // Since 0.2.32 a reload within the auto-lock time opens the wallet again without the password
+  // (lib/session_resume.js); the password screen means it did not. Either way, on to Home.
+  const opened = () => document.getElementById('app')?.dataset.screen === 'unlock' || Boolean(window.__campfire && window.__campfire.running() && document.getElementById('app')?.dataset.screen);
+  await page.waitForFunction(opened, null, { timeout: 60000 });
+  if ((await page.evaluate(() => document.getElementById('app').dataset.screen)) === 'unlock') await unlockWithPassword(page, password);
+  else await page.evaluate(() => window.__campfire.go('home'));
   await waitHome(page, { timeout: 120000 });
   await openDappsScreen();
 }
@@ -183,6 +188,8 @@ test('a file is checked, then the confirm sheet: version, unknown publisher, not
   assert.equal(await page.$(tid('dapp-install-copies')), null);
   assert.equal(await page.$$eval('.overlay .btn-primary', (b) => b.length), 1);
   assert.equal(await page.textContent(tid('dapp-install-go')), 'Install Tiny dApp');
+  // Since 0.2.29 the sheet slides up (app.css sheet-in): measure where it comes to rest, not mid-slide.
+  await page.waitForFunction(() => document.getAnimations().every((a) => a.playState !== 'running'));
   const box = await page.$eval(tid('dapp-install-go'), (b) => b.getBoundingClientRect().bottom);
   assert.ok(box <= 812, 'the primary button is on screen without scrolling');
   await snap('02-confirm');

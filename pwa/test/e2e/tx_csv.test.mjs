@@ -61,6 +61,8 @@ test('an empty wallet: one tap from Activity, and a plain answer, never a dead e
   await page.waitForSelector(tid('csv-prepare'));
   // The way on is on screen on a 375 x 667 phone.
   await page.setViewportSize({ width: 375, height: 667 });
+  // Since 0.2.29 the sheet slides up (app.css sheet-in): measure where it comes to rest.
+  await page.waitForFunction(() => document.getAnimations().every((a) => a.playState !== 'running'));
   const box = await page.locator(tid('csv-prepare')).boundingBox();
   assert.ok(box && box.y + box.height <= 667, 'Get my payment history fits a small phone');
   await page.setViewportSize({ width: 390, height: 844 });

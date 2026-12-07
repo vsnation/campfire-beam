@@ -23,7 +23,7 @@ import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
 import { webcrypto } from 'node:crypto';
 import { PWA, launch, recordedPage, shot, waitScreen, sleep, SHOTS } from './harness.mjs';
-import { createWallet, waitHome, waitSynced } from './flows.mjs';
+import { createWallet, waitHome, waitSynced, lock, landedAfterReload } from './flows.mjs';
 import { startStaticHost } from './static_host.mjs';
 import { EXPLORER_UPSTREAMS } from '../../tools/headers.mjs';
 import { verifyReleaseSignature, verifyManifest, verifyFile, compareVersions } from '../../src/lib/release.js';
@@ -282,6 +282,7 @@ test('the publicly served release (installed, with a wallet) takes this one thro
       await page.click(tid('check-updates'));
       await page.waitForFunction((l) => Boolean(navigator.serviceWorker.controller && navigator.serviceWorker.controller.scriptURL.endsWith(`/${l}`)), loaderNext, { timeout: 120000 });
       console.log(`# equal loader_compat: ${oldLoader} kept after the Update; the next tapped Check for updates moved the page to ${loaderNext}`);
+      await lock(page); // a reload alone keeps the wallet open; the steps below read the locked page
       await page.reload();
       await waitScreen(page, 'unlock', 60000);
     }
@@ -310,9 +311,9 @@ test('the publicly served release (installed, with a wallet) takes this one thro
     assert.deepEqual(await page.evaluate(() => window.__campfire.addresses()), addrsBefore, 'the same wallet, after the update');
     console.log(`# ${release.version} (${oldLoader}) -> ${nextVersion} (${loader}) through Check for updates on the static host: wallet kept, Synced, loader moved, no tripwire`);
     await shot(page, 'pages-07-after-update');
-    // A cold start after the move: still this release, still no alarm.
+    // A reload after the move: still this release, still no alarm (and, within the auto-lock time, still open).
     await page.reload();
-    await waitScreen(page, 'unlock', 60000);
+    assert.equal(await landedAfterReload(page), 'open');
     assert.equal(await served(), nextVersion);
     assert.equal(await page.evaluate(() => window.__campfire.intrusion()), null);
     assert.deepEqual(rec.errors, []);

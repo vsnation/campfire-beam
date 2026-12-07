@@ -34,6 +34,9 @@ test.after(async () => {
 async function standIn(page) {
   await page.evaluate(async () => {
     const { chatOf } = await import('./screens/messages.js');
+    const { app } = await import('./app.js');
+    // the watcher reads only for a wallet that has an @name (lib/chat_news.js watcherReads): this one has
+    await (await import('./lib/chat_hint.js')).setChatHint(app.record, true);
     const svc = chatOf({});
     window.__news = { queue: [], unread: { total: 0, convs: {} } };
     svc.receive = async () => {

@@ -26,7 +26,7 @@ import { createHash, randomBytes } from 'node:crypto';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { PWA, startServer, launch, recordedPage, addVirtualAuthenticator, waitScreen, shot, sleep, SHOTS } from './harness.mjs';
-import { createWallet, waitHome, waitSynced, unlockWithPassword } from './flows.mjs';
+import { createWallet, waitHome, waitSynced, unlockWithPassword, landedAfterReload } from './flows.mjs';
 import { makeWalletDb, BEAM_CLI } from './walletdb.mjs';
 import { startStaticHost } from './static_host.mjs';
 
@@ -407,6 +407,12 @@ test('4. Settings -> Wallets: the list, the open one marked, rename', { timeout:
 
 test('5. a reload keeps all three; the last opened comes first', { timeout: 5 * 60000 }, async () => {
   await page.reload();
+  // within the auto-lock time the open wallet stays open (lib/session_resume.js) ...
+  assert.equal(await landedAfterReload(page), 'open', 'a reload keeps the open wallet open');
+  await homeOf('Spending');
+  assert.deepEqual(await ownAddresses(), W.B.addresses);
+  // ... and once locked, the password screen offers it first
+  await page.click(tid('lock'));
   await waitScreen(page, 'unlock', 60000);
   await page.waitForFunction(() => document.querySelector('[data-testid="unlock-lead"]')?.textContent === 'Unlock Spending', null, { timeout: 30000 });
   assert.deepEqual((await wallets()).map((w) => w.name), ['Savings', 'Spending', 'Wallet 1']);
@@ -514,6 +520,8 @@ test('7. deleting the open wallet brings the other up locked, and it opens', { t
   });
   await page.evaluate(() => window.__campfire.go('settings'));
   await waitScreen(page, 'settings');
+  // the rows filled in later are in place (the Face ID row, the public-copies switch): a tap lands where aimed
+  await page.waitForSelector('#app .settings[data-settled="1"], #app [data-settled="1"]');
   await page.click(tid('delete-wallet'));
   await waitScreen(page, 'deleteWallet');
   await page.waitForSelector(tid('delete-others'));

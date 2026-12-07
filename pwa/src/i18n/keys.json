@@ -3048,6 +3048,12 @@
       "lib/contracts.js"
     ]
   },
+  "The wallet engine stopped working in this page. Reload to start it again.": {
+    "where": [
+      "lib/contracts.js",
+      "lib/engine.js"
+    ]
+  },
   "This part of the wallet only runs BEAM names. Nothing was sent.": {
     "where": [
       "lib/contracts.js"
@@ -3866,11 +3872,6 @@
     ]
   },
   "The wallet engine stopped working in this page. Reload the page; nothing in your wallet changed.": {
-    "where": [
-      "lib/engine.js"
-    ]
-  },
-  "The wallet engine stopped working in this page. Reload to start it again.": {
     "where": [
       "lib/engine.js"
     ]
@@ -25606,12 +25607,27 @@
       "screens/problem.js"
     ]
   },
+  "The wallet engine in this page stopped working, just after a payment. Your coins are safe.": {
+    "where": [
+      "screens/problem.js"
+    ]
+  },
   "The wallet engine in this page stopped working. Nothing happened to your wallet or your coins.": {
     "where": [
       "screens/problem.js"
     ]
   },
+  "Start it again and look in Activity. The payment may be on its way even if Activity does not show it: do not send it again until the person you paid says it did not arrive.": {
+    "where": [
+      "screens/problem.js"
+    ]
+  },
   "Start it again, then unlock with your password. A payment that was under way carries on.": {
+    "where": [
+      "screens/problem.js"
+    ]
+  },
+  "If it stops again each time you open this wallet, its copy on this device may be damaged. Your coins are on the blockchain: add the wallet again with its 12 words (Wallets, Add a wallet, Restore with 12 words).": {
     "where": [
       "screens/problem.js"
     ]

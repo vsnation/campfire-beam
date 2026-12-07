@@ -1,0 +1,46 @@
+--- a/utility/logger.cpp
++++ b/utility/logger.cpp
+@@ -37,6 +37,11 @@
+ #endif
+ 
+ #include <stdexcept>
++#ifdef __EMSCRIPTEN__
++#include <emscripten/em_asm.h>
++#include <cstdlib>
++#include <cstring>
++#endif
+ #include <iostream>
+ #include <fstream>
+ #include <mutex>
+@@ -116,6 +121,31 @@
+ 
+     void write_impl(int level, const char* header, size_t headerSize, const char* msg, size_t size) {
+         if (!_sink) return; 
++#ifdef __EMSCRIPTEN__
++        // Campfire (wasm patch 0119): a log line never makes one thread wait for another.
++        // In this build a pthread's fwrite to stdout is handed to the page's main thread synchronously
++        // (the FS lives there), and it was done holding _mutex. When the main thread logged at that moment
++        // (an app opening: "AppsApi created") it waited for _mutex, the pthread waited for the main thread,
++        // and both stopped for good: the page froze and the wallet never connected (Beam PWA 0.2.32,
++        // 2026-12-07). Console lines now go to the main thread as a queued call that nobody waits for
++        // (run at once when this is the main thread), with no lock held; the page receives the same lines
++        // through Module.print as before, one per line.
++        if (_sink == stdout || _sink == stderr) {
++            char* line = static_cast<char*>(malloc(headerSize + size + 1));
++            if (!line) return;
++            memcpy(line, header, headerSize);
++            memcpy(line + headerSize, msg, size);
++            line[headerSize + size] = 0;
++            MAIN_THREAD_ASYNC_EM_ASM({
++                var s = UTF8ToString($0);
++                _free($0);
++                var lines = s.split('\n');
++                if (lines.length && lines[lines.length - 1] === '') lines.pop();
++                for (var i = 0; i < lines.length; i++) out(lines[i]);
++            }, line);
++            return;
++        }
++#endif
+         lock_guard<mutex> lock(_mutex);
+         if (!_sink) return; // double check
+         fwrite(header, 1, headerSize, _sink);

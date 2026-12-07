@@ -18,7 +18,7 @@ import { mkdtempSync, rmSync, readFileSync, writeFileSync, mkdirSync } from 'nod
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { startServer, launch, recordedPage, waitScreen, shot, foreignHosts, PWA, SHOTS } from './harness.mjs';
-import { createWallet, waitHome, unlockWithPassword } from './flows.mjs';
+import { createWallet, waitHome, unlockWithPassword, lock } from './flows.mjs';
 
 const PORT = Number(process.env.CAMPFIRE_I18N_PORT || 8836);
 const tid = (id) => `[data-testid="${id}"]`;
@@ -126,7 +126,8 @@ test('Chrome in Russian: never asked, lang="ru", the Russian catalog\'s words; S
   await page.waitForFunction(() => document.documentElement.lang === 'en');
   assert.equal(await page.evaluate(() => localStorage.getItem('campfire-lang')), 'en');
 
-  // Kept: after a reload (the wallet locks) English, even on a Russian device.
+  // Kept: locked, then a reload: English, even on a Russian device. (A reload alone keeps the wallet open.)
+  await lock(page);
   await page.reload();
   await waitScreen(page, 'unlock', 120000);
   assert.equal(await page.evaluate(() => window.__langAtInteractive), 'en');
